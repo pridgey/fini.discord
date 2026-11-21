@@ -163,8 +163,15 @@ export const judgeGuess = (
     guess.place.province ? `you said ${guess.place.province}` : undefined,
   );
 
+  // A city that is also a state: OpenStreetMap answers "Mexico City" with the
+  // state, placed miles from the spot, but the name is the town's all the same.
+  const namedTownAsProvince =
+    guess.level === "province" &&
+    sameName(answer.place.city, guess.place.province);
   const sameTown =
-    sameName(answer.place.city, guess.place.city) || km <= SAME_TOWN_KM;
+    namedTownAsProvince ||
+    sameName(answer.place.city, guess.place.city) ||
+    km <= SAME_TOWN_KM;
   // Where the spot has no town of its own, the finest place it's in stands
   // for the town: Kuala Lumpur is a territory to OpenStreetMap, with no city
   // inside it, so "Kuala Lumpur" names it as closely as it can be named.
@@ -173,7 +180,7 @@ export const judgeGuess = (
     "city",
     answer.place.city ?? "The town",
     sameTown,
-    answer.place.city ? "city" : null,
+    answer.place.city && !namedTownAsProvince ? "city" : null,
     guess.place.city ? `you said ${guess.place.city}` : undefined,
   );
 

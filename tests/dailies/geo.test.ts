@@ -536,6 +536,28 @@ describe("judging a guess", () => {
     expect(judgeGuess(farOff, spot).checks.at(-1)?.outcome).toBe("missed");
   });
 
+  it("counts a city that is also a state as the town, however far its pin is", () => {
+    // OpenStreetMap answers "Mexico City, Mexico" with the state, 17.9 km off.
+    const state: PlaceInfo = {
+      countryCode: "MX",
+      country: "Mexico",
+      provinceCode: "MX-CMX",
+      province: "Mexico City",
+    };
+    const spot = {
+      lat: 19.48143,
+      lon: -99.135124,
+      place: { ...state, city: "Mexico City" },
+    };
+    const named = guess(19.3207722, -99.1514677, state, "province");
+    expect(judgeGuess(named, spot).total).toBe(MAX_PAY);
+
+    // A different town in that state, named only by the state, still doesn't.
+    const elsewhere = { ...spot, place: { ...state, city: "Xochimilco" } };
+    const verdict = judgeGuess(named, elsewhere);
+    expect(verdict.checks.at(-1)?.outcome).toBe("locked");
+  });
+
   it("pays more when a round has fewer photos", () => {
     expect([3, 4, 2, 1].map(photoMultiplier)).toEqual([1, 1, 1.5, 2]);
   });
