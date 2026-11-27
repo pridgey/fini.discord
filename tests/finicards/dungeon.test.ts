@@ -21,6 +21,7 @@ import {
   generateEvent,
   generateFight,
   generateShop,
+  premiumChance,
   leaveShop,
   modsOf,
   nextLeg,
@@ -1341,13 +1342,114 @@ describe("finicards v2 dungeons", () => {
 
     it("are charged at the depth the shop is found", () => {
       const early = generateShop([], seeded(4)).offers;
-      const deep = generateShop([], seeded(4), DUNGEON, 31).offers;
+      // The premium corner is off, so the shelf is the same one, dearer.
+      const noPremium = { ...DUNGEON, premium: { ...DUNGEON.premium, chance: 0 } };
+      const deep = generateShop([], seeded(4), noPremium, 31).offers;
       expect(deep.map((offer) => offer.name)).toEqual(
         early.map((offer) => offer.name),
       );
       deep.forEach((offer, i) =>
         expect(offer.price).toBe(shopPrice(early[i].price, 31)),
       );
+    });
+  });
+
+  describe("late-game rewards", () => {
+    const PREMIUM_NAMES = [
+      "Masterwork Whetstone",
+      "Sage's Puzzle Box",
+      "Heirloom Locket",
+      "Champion's Belt",
+      "Berserker Draught",
+    ];
+    const DEEP_EVENTS = ["The Hot Spring", "The Fallen Champion's Shrine"];
+    const shops = (depth: number) => {
+      const random = seeded(depth);
+      return Array.from({ length: 400 }, () =>
+        generateShop([], random, DUNGEON, depth).offers,
+      );
+    };
+    const premiumShare = (depth: number) =>
+      shops(depth).filter((offers) =>
+        offers.some((offer) => PREMIUM_NAMES.includes(offer.name)),
+      ).length / 400;
+
+    it("premium wares only stock from room 25, more often the deeper the shop", () => {
+      expect(premiumChance(24)).toBe(0);
+      expect(premiumShare(24)).toBe(0);
+      expect(premiumChance(25)).toBeGreaterThan(0);
+      expect(premiumChance(45)).toBeCloseTo(DUNGEON.premium.chance);
+      expect(premiumChance(80)).toBeCloseTo(DUNGEON.premium.chance);
+      expect(premiumShare(45)).toBeGreaterThan(premiumShare(27));
+    });
+
+    it("premium wares cost more per stat point than the regular ones", () => {
+      const premium = shops(45)
+        .flat()
+        .find((offer) => offer.name === "Masterwork Whetstone");
+      const regular = shops(45)
+        .flat()
+        .find((offer) => offer.name === "Whetstone");
+      expect(premium && regular).toBeTruthy();
+      expect(premium!.price / 2).toBeGreaterThan(regular!.price);
+    });
+
+    it("the Champion's Belt is sold once a run", () => {
+      const belt = {
+        name: "Champion's Belt",
+        note: "+1 to every stat",
+        mods: { power: 1, wit: 1, heart: 1 },
+        rooms: null,
+      };
+      const random = seeded(45);
+      const offered = Array.from({ length: 400 }, () =>
+        generateShop([belt], random, DUNGEON, 45).offers,
+      ).flat();
+      expect(offered.some((offer) => offer.name === "Champion's Belt")).toBe(false);
+    });
+
+    it("deep events only turn up from room 20", () => {
+      const titles = (depth: number) => {
+        const random = seeded(depth);
+        return new Set(
+          Array.from({ length: 600 }, () => generateEvent(depth, random).title),
+        );
+      };
+      for (const title of DEEP_EVENTS) {
+        expect(titles(19).has(title)).toBe(false);
+        expect(titles(20).has(title)).toBe(true);
+      }
+    });
+
+    it("the ally's event is only met early", () => {
+      const met = (depth: number) => {
+        const random = seeded(depth + 100);
+        return Array.from({ length: 600 }, () => generateEvent(depth, random)).some(
+          (event) => event.reward.kind === "ally",
+        );
+      };
+      expect(met(3)).toBe(true);
+      expect(met(14)).toBe(true);
+      expect(met(15)).toBe(false);
+      expect(met(30)).toBe(false);
+    });
+
+    it("events can pay stat buffs, for the run and for a few rooms", () => {
+      const random = seeded(25);
+      const rewards = Array.from({ length: 600 }, () =>
+        generateEvent(25, random).reward,
+      ).flatMap((reward) => (reward.kind === "buff" ? [reward.buff] : []));
+      const stats = (buff: (typeof rewards)[number]) =>
+        ["power", "wit", "heart", "type"].some(
+          (key) => (buff.mods as Record<string, number>)[key] > 0,
+        );
+      expect(rewards.some((buff) => stats(buff) && buff.rooms === null)).toBe(true);
+      expect(rewards.some((buff) => stats(buff) && buff.rooms !== null)).toBe(true);
+      // Never more than a regular stat ware's worth for the run.
+      for (const buff of rewards.filter((entry) => entry.rooms === null)) {
+        const total = Object.values(buff.mods).reduce((sum, value) => sum + (value ?? 0), 0);
+        expect(total).toBeLessThanOrEqual(1);
+      }
     });
   });
 

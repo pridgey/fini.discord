@@ -390,6 +390,9 @@ const chargeLine = (progress: DungeonState): string | null => {
     ...((progress.echoes ?? 0) > 0
       ? [`🔔 ${plural(progress.echoes ?? 0, "echo", "echoes")}`]
       : []),
+    ...((progress.allies ?? 0) > 0
+      ? [`🤜 ${plural(progress.allies ?? 0, "ally", "allies")}`]
+      : []),
   ];
   return charges.length > 0 ? charges.join(" · ") : null;
 };

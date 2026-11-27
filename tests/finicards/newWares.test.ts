@@ -121,3 +121,36 @@ describe("starter boons", () => {
     expect(modsOf(withDungeonBoon(run(), "boon_start_hands")).cooldown).toBe(-1);
   });
 });
+
+describe("the ally", () => {
+  const helper = card("h", "wit", [3, 9, 3]);
+  const at = (roll: number) => ({ pool: POOL, hand: [weak, helper], random: () => roll });
+
+  it("steps in on a loss when its chance comes up, and is spent", () => {
+    const outcome = playFight(run("normal", { allies: 1, wards: 1 }), weak, at(0.1));
+    expect(outcome.result).toBe("won");
+    expect(outcome.state.allies).toBe(0);
+    expect(outcome.state.wards).toBe(1);
+    expect(outcome.state.geld).toBe(10);
+    expect(outcome.state.recap?.lines.join(" ")).toContain("Card h");
+  });
+
+  it("is kept when its chance doesn't come up, and the ward breaks as before", () => {
+    const outcome = playFight(run("normal", { allies: 1, wards: 1 }), weak, at(0.9));
+    expect(outcome.result).toBe("warded");
+    expect(outcome.state.allies).toBe(1);
+    expect(outcome.state.wards).toBe(0);
+  });
+
+  it("does nothing on a win", () => {
+    const outcome = playFight(run("normal", { allies: 1 }), strong, at(0.1));
+    expect(outcome.result).toBe("won");
+    expect(outcome.state.allies).toBe(1);
+  });
+
+  it("is given by an event", () => {
+    const state = run();
+    applyEffect(state, { kind: "ally" });
+    expect(state.allies).toBe(1);
+  });
+});

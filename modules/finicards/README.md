@@ -216,7 +216,7 @@ Banked cards are drawn and granted when the run ends, on a walk out or a fall
 alike, and shown on the final message. A ward that carries you past a boss
 drops nothing.
 
-**Events.** Fifteen encounters, each asking for one stat. The card's stat (with
+**Events.** Twenty-two encounters, each asking for one stat. The card's stat (with
 buffs) + d6 has to reach `9 + depth / 4`, and every button shows that card's
 chance. Passing pays the event's boon - geld, a temporary buff, a ward, every
 card recovered, or the resting cards swapped for fresh ones. Failing never ends
@@ -231,6 +231,18 @@ card to sleep pass or fail, and the Echo Chamber restarts the three-fight count
 so the next fight is slot 1 - a second go for `Vanguard` and `Gambit`. A
 reward or a cost can be several effects at once (`{ kind: "many" }`). An event
 can also be walked past, which counts as failing it.
+
+Four events pay stat buffs (2026-11-26): the Training Dummy, the Forgotten
+Library and the Wishing Well +1 Power, Wit or Heart for the run - a regular
+stat ware's worth, and never more for a run-long reward - and the Sparring
+Master +3 type stat for 2 rooms. Two more are only met from room 20
+(`DUNGEON.premium.eventsFrom`), as a reward for getting there: the Hot Spring
+(+2 every stat, 3 rooms) and the Fallen Champion's Shrine (+1 type stat for the
+run). One is only met before room 15 (`DUNGEON.ally.until`): the Stranded
+Traveller, whose reward is an **ally** - at each later stalemate or loss there
+is a 35% chance (`DUNGEON.ally.chance`) another hand card bursts in and the
+fight is won, geld and all. It's spent when it fires and kept when it doesn't,
+and it rolls before a second wind or a ward.
 
 **Shops.** Three wares off a shelf of ten, priced in geld: +1 to a stat for the
 run, War Paint (+2 type stat, 3 rooms), Hex Doll (enemies -1, 3 rooms),
@@ -252,6 +264,19 @@ same - strong decks lost three or four rooms - so they joined the specials,
 where the simulator puts them within a room of before (2026-11-18). The bots
 skip coin flips and Glass Cannon, as a player with a strong deck would.
 
+**Premium wares** (2026-11-26). From room 25 a shop may also stock one
+late-game ware in a corner of its own (`DUNGEON.premium`, `premiumChance`):
+none before room 25, climbing to 30% of shops by room 45. Masterwork
+Whetstone, Sage's Puzzle Box and Heirloom Locket (+2 to a stat for the run, 45),
+Champion's Belt (+1 every stat for the run, 60) and Berserker Draught (+4 type
+stat, 3 rooms, 24). Each is sold once a run and costs more per point than a
+regular ware. The first cut (from room 20, up to 80% of shops, repeatable,
+30/40) snowballed - the full-art deck's p90 went from room 45 to 70 and its
+payout from 74 fc to over 1,000. As shipped, against the simulator's baseline
+(careful, 2,000 runs): 2 packs 12.7 to 13.1 rooms, 8 packs 15.2 to 15.8, 24
+packs 19.7 to 20.9 (41 to 48 fc), commons unchanged, full-arts 26.3 to 29.6
+(p90 45 to 49, 74 to 107 fc).
+
 Prices are listed for the first room and rise 10% of that per room
 (`DUNGEON.shopInflation`, `shopPrice`): twice the list price by room 11, seven
 times by room 61. Fight pay grows with depth, and at fixed prices a deep run
@@ -267,7 +292,7 @@ players noticed. After the boss the curve picks up where it would have been
 curve after the warm-up instead cut every later price too and lifted payouts by
 half (8-pack careful 23 fc to 37 fc), so only the warm-up is exempt.
 
-**Charges.** Loaded dice, coffees, second winds, bounties and echoes are held
+**Charges.** Loaded dice, coffees, second winds, bounties, echoes and allies are held
 like wards and shown beside them. A second wind goes before a ward, so a lost
 fight keeps going rather than being given up; a bounty waits for an elite or a
 boss; an echo is spent on the next card played, fight or event. A fight's recap

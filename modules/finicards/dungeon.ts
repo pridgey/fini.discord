@@ -124,6 +124,19 @@ export type DungeonConfig = {
     shop: number;
     price: Record<ItemTier, number>;
   };
+  /**
+   * The premium corner of the shelf: bigger stat wares at a bigger price, for
+   * runs that got deep. None before room `from`; from there the chance a shop
+   * stocks one climbs to `chance` at room `full`. Deep events likewise only
+   * turn up from `eventsFrom`.
+   */
+  premium: { from: number; full: number; chance: number; eventsFrom: number };
+  /**
+   * An ally, from an early event: at each stalemate or loss after it there is
+   * a `chance` that another hand card steps in and wins the fight. Spent when
+   * it fires, kept when it doesn't. Its event is only met before room `until`.
+   */
+  ally: { chance: number; until: number };
 };
 
 /**
@@ -162,6 +175,18 @@ export const DUNGEON: DungeonConfig = {
     shop: 0.15,
     price: { 1: 15, 2: 25, 3: 40 },
   },
+  premium: { from: 25, full: 45, chance: 0.3, eventsFrom: 20 },
+  ally: { chance: 0.35, until: 15 },
+};
+
+/** The chance, 0-1, that a shop at `depth` stocks a premium ware. */
+export const premiumChance = (
+  depth: number,
+  config: DungeonConfig = DUNGEON,
+): number => {
+  const { from, full, chance } = config.premium;
+  if (depth < from) return 0;
+  return chance * Math.min(1, (depth - from + 1) / (full - from + 1));
 };
 
 /**
@@ -284,7 +309,9 @@ export type Effect =
   /** An echo: the next card played doesn't rest afterward. */
   | { kind: "echo" }
   /** Double or nothing: a coin flip, `win` geld or none. */
-  | { kind: "gamble"; win: number };
+  | { kind: "gamble"; win: number }
+  /** An ally: a chance, at a later stalemate or loss, of a card stepping in to win it. */
+  | { kind: "ally" };
 
 export const modsOf = (state: Pick<DungeonState, "buffs">): Mods => {
   const total = { ...NO_MODS };
@@ -450,6 +477,8 @@ export type DungeonState = {
   bounties?: number;
   /** Echoes held. Each spares the next card played its rest. */
   echoes?: number;
+  /** Allies held. Each may turn a stalemate or a loss into a win (`ally`). */
+  allies?: number;
   /**
    * Dungeon items found on this run, by catalogue key. Carried, not banked:
    * granted on a walk-out and lost on a fall. Absent on older runs.
@@ -928,6 +957,60 @@ const SPECIALS: Ware[] = [
   }
 ];
 
+const premiumStat = (name: string, stat: CardType, label: string): Ware => ({
+  name,
+  blurb: `+2 ${label} on all your cards, for the run`,
+  price: 45,
+  unique: true,
+  effect: {
+    kind: "buff",
+    buff: { name, note: `+2 ${label}`, mods: { [stat]: 2 }, rooms: null },
+  },
+});
+
+/**
+ * Late-game wares, from `premium.from`, in a corner of their own so they never
+ * crowd out the regular shelf. Each point costs more than a regular ware's -
+ * a Whetstone is 12 for +1, a Masterwork Whetstone 45 for +2 - and each is
+ * sold once a run: stacked, run-long stats snowball, and a deck that is
+ * already deep would never stop. Tuned with `simulate.ts --dungeon` to add a
+ * room or two to the best decks' runs and leave the rest where they were.
+ */
+const PREMIUM: Ware[] = [
+  premiumStat("Masterwork Whetstone", "power", "Power"),
+  premiumStat("Sage's Puzzle Box", "wit", "Wit"),
+  premiumStat("Heirloom Locket", "heart", "Heart"),
+  {
+    name: "Champion's Belt",
+    blurb: "+1 to every stat on all your cards, for the run",
+    price: 60,
+    unique: true,
+    effect: {
+      kind: "buff",
+      buff: {
+        name: "Champion's Belt",
+        note: "+1 to every stat",
+        mods: { power: 1, wit: 1, heart: 1 },
+        rooms: null,
+      },
+    },
+  },
+  {
+    name: "Berserker Draught",
+    blurb: "+4 to each card's type stat for the next 3 rooms",
+    price: 24,
+    effect: {
+      kind: "buff",
+      buff: {
+        name: "Berserker Draught",
+        note: "+4 type stat",
+        mods: { type: 4 },
+        rooms: 4,
+      },
+    },
+  },
+];
+
 /** What a ware listed at `price` costs in a shop at `depth`. List price in the warm-up. */
 export const shopPrice = (
   price: number,
@@ -945,7 +1028,7 @@ export const shopPrice = (
 export const wareNamed = (
   name: string,
 ): Omit<Ware, "unique"> | undefined => {
-  const found = [...WARES, ...SPECIALS].find((ware) => ware.name === name);
+  const found = [...WARES, ...SPECIALS, ...PREMIUM].find((ware) => ware.name === name);
   if (!found) return undefined;
   const { unique: _unique, ...ware } = found;
   return ware;
@@ -987,6 +1070,18 @@ export const generateShop = (
     offers.push(priced(special, shopPrice(special.price, depth, config)));
   }
 
+  // Rolled only from `premium.from`, so shallower shops draw the dice they did.
+  const chance = premiumChance(depth, config);
+  if (chance > 0 && random() < chance) {
+    const corner = PREMIUM.filter(
+      (ware) => !ware.unique || !owned.some((buff) => buff.name === ware.name),
+    );
+    if (corner.length > 0) {
+      const { unique: _unique, ...ware } = pick(corner, random);
+      offers.push(priced(ware, shopPrice(ware.price, depth, config)));
+    }
+  }
+
   return { kind: "shop", offers };
 };
 
@@ -995,11 +1090,23 @@ export const generateShop = (
 type Encounter = Pick<
   EventRoom,
   "title" | "text" | "stat" | "passText" | "failText" | "failEffect"
-> & { reward: (depth: number) => Effect };
+> & {
+  reward: (depth: number) => Effect;
+  /** Only met from this room on (`premium.eventsFrom`): a reward for going deep. */
+  deep?: boolean;
+  /** Only met before room `ally.until`. */
+  early?: boolean;
+};
 
 const tempBuff = (name: string, note: string, mods: Partial<Mods>): Effect => ({
   kind: "buff",
   buff: { name, note, mods, rooms: 4 },
+});
+
+/** A stat buff that lasts the rest of the run. */
+const runBuff = (name: string, note: string, mods: Partial<Mods>): Effect => ({
+  kind: "buff",
+  buff: { name, note, mods, rooms: null },
 });
 
 const ENCOUNTERS: Encounter[] = [
@@ -1167,6 +1274,78 @@ const ENCOUNTERS: Encounter[] = [
     failText:
       "It only repeats your worst joke, forever. You leave by the nearest exit.",
   },
+  /*
+   * Stat buffs. A run-long one is worth a regular stat ware (+1 to one stat),
+   * a passing roll in place of 12 geld and up; the temporary ones sit with War
+   * Paint and the Rally Banner.
+   */
+  {
+    title: "The Training Dummy",
+    text: "A straw dummy in a dented helmet. Someone has drawn an angry face on it.",
+    stat: "power",
+    reward: () => runBuff("Calloused Knuckles", "+1 Power", { power: 1 }),
+    passText: "The dummy flies across the room. Your cards hit harder for it.",
+    failText: "The dummy wobbles back and knocks you through the nearest door.",
+  },
+  {
+    title: "The Forgotten Library",
+    text: "Shelves to the ceiling, and one book left open on a lectern.",
+    stat: "wit",
+    reward: () => runBuff("Margin Notes", "+1 Wit", { wit: 1 }),
+    passText: "Someone clever wrote in the margins. Now you know it too.",
+    failText: "The librarian's ghost shushes you out of a side door.",
+  },
+  {
+    title: "The Wishing Well",
+    text: "A mossy well. The bottom glitters with coins and, apparently, sincerity.",
+    stat: "heart",
+    reward: () => runBuff("Good Wish", "+1 Heart", { heart: 1 }),
+    passText: "You wish for your friends, not yourself. The well approves.",
+    failText: "The well spits your coin back out, and a door slams in sympathy.",
+  },
+  {
+    title: "The Sparring Master",
+    text: "An old woman with a bamboo staff beckons you onto her mat.",
+    stat: "power",
+    reward: () => ({
+      kind: "buff",
+      buff: { name: "Sharp Form", note: "+3 type stat", mods: { type: 3 }, rooms: 3 },
+    }),
+    passText: "You last three rounds. She nods, once. Your stance feels perfect.",
+    failText: "You're on your back before you see the staff move. She points to the door.",
+  },
+  /* Early in the dungeon only. */
+  {
+    title: "The Stranded Traveller",
+    text: "Someone is wedged under a fallen beam, waving sheepishly.",
+    stat: "power",
+    early: true,
+    reward: () => ({ kind: "ally" }),
+    passText:
+      "You heave the beam aside. \"I owe you one,\" they say. \"I'll be around.\"",
+    failText: "The beam won't budge. They wave you on, and a door shuts behind you.",
+  },
+  /* Deep in the dungeon only: bigger, for the runs that get there. */
+  {
+    title: "The Hot Spring",
+    text: "Steam curls off a pool deep under the mountain. It smells faintly of oranges.",
+    stat: "heart",
+    deep: true,
+    reward: () =>
+      tempBuff("Restored", "+2 to every stat", { power: 2, wit: 2, heart: 2 }),
+    passText: "You soak until the aches are gone. Everyone comes out glowing.",
+    failText: "It's boiling. You leap out, yelping, and through the only door you can find.",
+  },
+  {
+    title: "The Fallen Champion's Shrine",
+    text: "A suit of armour kneels before an altar, its sword offered hilt-first.",
+    stat: "wit",
+    deep: true,
+    reward: () =>
+      runBuff("Champion's Oath", "+1 type stat", { type: 1 }),
+    passText: "You read the oath on the blade aloud. The armour bows its head to you.",
+    failText: "You mispronounce the oath. The armour stands up, and you leave quickly.",
+  },
 ];
 
 export const eventTarget = (
@@ -1180,7 +1359,16 @@ export const generateEvent = (
   random: Random = Math.random,
   config: DungeonConfig = DUNGEON,
 ): EventRoom => {
-  const { reward, ...encounter } = pick(ENCOUNTERS, random);
+  // Deep encounters join the table from `premium.eventsFrom`.
+  const table = ENCOUNTERS.filter(
+    (encounter) =>
+      (!encounter.deep || depth >= config.premium.eventsFrom) &&
+      (!encounter.early || depth < config.ally.until),
+  );
+  const { reward, deep: _deep, early: _early, ...encounter } = pick(
+    table,
+    random,
+  );
   return {
     kind: "event",
     ...encounter,
@@ -1550,6 +1738,9 @@ export const applyEffect = (
     case "echo":
       state.echoes = (state.echoes ?? 0) + 1;
       return [];
+    case "ally":
+      state.allies = (state.allies ?? 0) + 1;
+      return [];
     case "gamble": {
       const random = source.random ?? Math.random;
       if (random() < 0.5) {
@@ -1613,6 +1804,8 @@ export const describeEffect = (effect: Effect): string => {
       return "an echo (the next card you play doesn't rest)";
     case "gamble":
       return `a coin flip for ${effect.win} geld`;
+    case "ally":
+      return "an ally (a card may step in to win a later stalemate or loss)";
   }
 };
 
@@ -1734,6 +1927,16 @@ export const previewRound = (
   return fightRound(state, state.room.enemy, leg, card, rules, config);
 };
 
+/** Who answers an ally's call: another hand card, or a stranger for a lone one. */
+const allyFor = (played: BattleCard, source: RoomSource): string => {
+  const others = (source.hand ?? []).filter(
+    (card) => card.instanceId !== played.instanceId,
+  );
+  return others.length > 0
+    ? pick(others, source.random ?? Math.random).name
+    : "The traveller you rescued";
+};
+
 /**
  * Plays `card` into the current fight.
  *
@@ -1774,7 +1977,22 @@ export const playFight = (
   let result: FightResult;
   const lines: string[] = [];
 
-  if (round.winner === PLAYER_SIDE) {
+  // An ally rolls at a stalemate or a loss, before anything else catches it.
+  // Rolled only while one is held, so other runs draw the dice they did.
+  const ally =
+    round.winner !== PLAYER_SIDE &&
+    (next.allies ?? 0) > 0 &&
+    (source.random ?? Math.random)() < config.ally.chance
+      ? allyFor(card, source)
+      : null;
+  if (ally) {
+    next.allies = (next.allies ?? 0) - 1;
+    lines.push(
+      `🤜 **${ally}** bursts in to help and tips the scales. The ally is spent.`,
+    );
+  }
+
+  if (round.winner === PLAYER_SIDE || ally) {
     result = "won";
     // A bounty doubles what an elite or a boss pays, and is spent on it.
     const bounty =

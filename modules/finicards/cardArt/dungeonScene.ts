@@ -8,6 +8,7 @@ import {
   type EventRoom,
   type FightRoom,
   type Room,
+  type ShopOffer,
   type ShopRoom,
 } from "../dungeon";
 import { findKeyword } from "../keywords";
@@ -265,6 +266,37 @@ const effectColour = (effect: Effect): string => {
   return stat && single ? TYPE_PALETTES[stat].bright : GOLD;
 };
 
+/**
+ * The Champion's Belt: a gold title belt, and on its plate a tiny afro and a
+ * big moustache - a nod to the World Martial Arts Champion, Hercule Satan.
+ */
+const championBelt = (x: number, y: number): string =>
+  [
+    // The strap, with a notch of stitching either side.
+    `<rect x="${x - 15}" y="${y - 3.5}" width="30" height="7" rx="2" fill="#B8860B"></rect>`,
+    `<path d="M${x - 13} ${y} h4 M${x + 9} ${y} h4" stroke="#7a5a08" stroke-width="1.2" stroke-linecap="round"></path>`,
+    // The plate.
+    `<circle cx="${x}" cy="${y}" r="10" fill="${GOLD}" stroke="#7a5a08" stroke-width="1.2"></circle>`,
+    // The champ: an afro, a face, and the moustache.
+    ...[
+      [-4.2, -2.6],
+      [-1.6, -4.6],
+      [1.6, -4.6],
+      [4.2, -2.6],
+    ].map(
+      ([dx, dy]) =>
+        `<circle cx="${n(x + dx)}" cy="${n(y + dy)}" r="2.9" fill="#2b1d12"></circle>`,
+    ),
+    `<circle cx="${x}" cy="${n(y + 0.8)}" r="4" fill="#E8B48A"></circle>`,
+    `<path d="M${n(x - 4.4)} ${n(y + 2.6)} q2.2 -2 4.4 -0.6 q2.2 -1.4 4.4 0.6 q-2.2 1.2 -4.4 0.2 q-2.2 1 -4.4 -0.2 z" fill="#1a120b"></path>`,
+  ].join("");
+
+/** A ware's picture: its effect's, unless the ware has one of its own. */
+const offerIcon = (offer: ShopOffer, x: number, y: number): string =>
+  offer.name === "Champion's Belt"
+    ? championBelt(x, y)
+    : effectIcon(offer.effect, x, y);
+
 /** A small picture of what an effect is: a potion, a charm, a purse. */
 const effectIcon = (effect: Effect, x: number, y: number): string => {
   const colour = effectColour(effect);
@@ -282,6 +314,9 @@ const effectIcon = (effect: Effect, x: number, y: number): string => {
     case "redraw":
       // Two cards, fanned, mid-shuffle.
       return `<rect x="${x - 11}" y="${y - 12}" width="13" height="18" rx="2" fill="#ffffff" fill-opacity="0.18" stroke="#ffffff" stroke-opacity="0.55" stroke-width="0.8" transform="rotate(-14 ${x - 4} ${y - 3})"></rect><rect x="${x - 2}" y="${y - 9}" width="13" height="18" rx="2" fill="${colour}" transform="rotate(12 ${x + 4} ${y})"></rect>`;
+    case "ally":
+      // Two figures, side by side.
+      return `<circle cx="${x - 5}" cy="${y - 7}" r="4" fill="#ffffff" fill-opacity="0.6"></circle><path d="M${x - 12} ${y + 10} a7 8 0 0 1 14 0 z" fill="#ffffff" fill-opacity="0.6"></path><circle cx="${x + 5}" cy="${y - 5}" r="4" fill="${colour}"></circle><path d="M${x - 2} ${y + 12} a7 8 0 0 1 14 0 z" fill="${colour}"></path>`;
     case "sleep":
       // A crescent moon.
       return `<path d="M${x + 4} ${y - 11} a11 11 0 1 0 6 18 a9 9 0 1 1 -6 -18 z" fill="${colour}"></path>`;
@@ -387,8 +422,8 @@ const shopScene = (room: ShopRoom, depth: number): string => {
           opacity: 0.55,
         }),
         compact
-          ? `<g transform="translate(${n(x + TILE.width - 20)} ${TILE.y + 18}) scale(0.7)">${effectIcon(offer.effect, 0, 0)}</g>`
-          : effectIcon(offer.effect, x + 24, TILE.y + 30),
+          ? `<g transform="translate(${n(x + TILE.width - 20)} ${TILE.y + 18}) scale(0.7)">${offerIcon(offer, 0, 0)}</g>`
+          : offerIcon(offer, x + 24, TILE.y + 30),
         ...name.map((line, row) =>
           compact
             ? text(x + 8, TILE.y + 36 + row * 10, line, {
