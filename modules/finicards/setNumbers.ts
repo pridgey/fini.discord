@@ -7,7 +7,8 @@ import type {
  * Set numbers: where a card sits in its release set, printed in the footer as
  * "12/217".
  *
- * A character's cards sit together, common before uncommon before full-art.
+ * A character's cards sit together, common before uncommon before full-art
+ * (from set 4, a character is its name and series).
  * Sets 1 to 3 run in name order. From set 4 the characters are shuffled, so a
  * set doesn't read alphabetically: each is placed by a hash of the set and its
  * name, which is the same every time it's worked out and doesn't move the
@@ -38,7 +39,8 @@ const RARITY_ORDER: Record<CardRarity, number> = {
 type Numbered = Pick<
   V2CardDefinitionRecord,
   "id" | "card_name" | "rarity" | "set" | "secret_art"
->;
+> &
+  Partial<Pick<V2CardDefinitionRecord, "series">>;
 
 /** The first set whose characters are shuffled rather than alphabetical. */
 export const SHUFFLED_FROM_SET = 4;
@@ -61,9 +63,20 @@ const byShuffle = (a: Numbered, b: Numbered): number => {
     : 0;
 };
 
+/**
+ * Two characters of one name from different series (Teen Titans and Arcane
+ * Jinx) are two characters: in a shuffled set each runs on its own instead of
+ * their rarities interleaving. Sets 1 to 3 keep the order they were printed in.
+ */
+const bySeries = (a: Numbered, b: Numbered): number =>
+  (a.set ?? 0) >= SHUFFLED_FROM_SET
+    ? (a.series ?? "").localeCompare(b.series ?? "", "en", { sensitivity: "base" })
+    : 0;
+
 const inSetOrder = (a: Numbered, b: Numbered): number =>
   byShuffle(a, b) ||
   a.card_name.localeCompare(b.card_name, "en", { sensitivity: "base" }) ||
+  bySeries(a, b) ||
   RARITY_ORDER[a.rarity] - RARITY_ORDER[b.rarity] ||
   // Two cards of one name and rarity: any order, so long as it never changes.
   (a.id ?? "").localeCompare(b.id ?? "");

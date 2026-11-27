@@ -25,6 +25,28 @@ describe("finicards set numbers", () => {
     expect(numbers.get("zf")).toEqual({ number: 4, setSize: 4 });
   });
 
+  it("keeps one name's two series apart in a shuffled set, but not in an early one", () => {
+    const jinx = (id: string, rarity: CardRarity, series: string, set: number) => ({
+      ...def(id, "Jinx", rarity, set),
+      series,
+    });
+    const order = (set: number) => {
+      const numbers = numberSets([
+        jinx("ac", "common", "Arcane", set),
+        jinx("tc", "common", "Teen Titans", set),
+        jinx("au", "uncommon", "Arcane", set),
+        jinx("tu", "uncommon", "Teen Titans", set),
+      ]);
+      return ["ac", "au", "tc", "tu"].sort(
+        (a, b) => numbers.get(a)!.number - numbers.get(b)!.number,
+      );
+    };
+
+    expect(order(5)).toEqual(["ac", "au", "tc", "tu"]);
+    // Sets 1 to 3 are printed: still name, then rarity.
+    expect(order(3)).toEqual(["ac", "tc", "au", "tu"]);
+  });
+
   it("leaves Secret Arts out of the count and numbers them past it", () => {
     const numbers = numberSets([
       def("as", "Aang", "full_art", 3, true),
