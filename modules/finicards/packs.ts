@@ -80,7 +80,7 @@ export const SET_PACK_COST = 40;
  * cards are active answers "isn't out yet" - and it only shows in Discord once
  * the commands are registered again, so that can wait for launch day.
  */
-export const BOOSTER_SETS = [1, 2, 3, 4] as const;
+export const BOOSTER_SETS = [1, 2, 3, 4, 5] as const;
 
 /** Order used when a rarity is exhausted and we fall back down the ladder. */
 const FALLBACK_ORDER: CardRarity[] = ["full_art", "uncommon", "common"];
