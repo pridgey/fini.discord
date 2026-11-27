@@ -79,12 +79,13 @@ export const compositionOf = (cards: Card[]): Composition => {
 
 /* ------------------------------------------------------------- filtering --- */
 
-export type SortKey = "newest" | "name" | "set" | "strongest" | "rarity" | "power" | "wit" | "heart";
+export type SortKey = "newest" | "name" | "set" | "series" | "strongest" | "rarity" | "power" | "wit" | "heart";
 
 export const SORT_LABEL: Record<SortKey, string> = {
   newest: "Newest",
   name: "Name",
   set: "Set number",
+  series: "Series",
   strongest: "Strongest",
   rarity: "Rarest",
   power: "Power",
@@ -144,10 +145,22 @@ const matchesSearch = (card: Card, meta: Meta, needle: string): boolean =>
 const byName = (a: Card, b: Card): number =>
   a.def.card_name.localeCompare(b.def.card_name, "en", { sensitivity: "base" });
 
+const bySeries = (a: Card, b: Card): number =>
+  a.def.series.localeCompare(b.def.series, "en", { sensitivity: "base" });
+
 const SORTERS: Record<SortKey, (a: Card, b: Card, meta: Meta) => number> = {
   newest: (a, b) => b.acquired.localeCompare(a.acquired),
   name: byName,
   set: (a, b) => a.def.set - b.def.set || a.def.number - b.def.number,
+  // A character's cards from every set together, climbing common to Legendary,
+  // so a new rung reads in line with the ones it joins.
+  series: (a, b, meta) =>
+    bySeries(a, b) ||
+    byName(a, b) ||
+    TIERS.indexOf(tierOf(a)) - TIERS.indexOf(tierOf(b)) ||
+    legendaryTier(a, meta) - legendaryTier(b, meta) ||
+    a.def.set - b.def.set ||
+    a.def.number - b.def.number,
   strongest: (a, b) => leadStat(b) - leadStat(a),
   rarity: (a, b, meta) =>
     TIERS.indexOf(tierOf(b)) - TIERS.indexOf(tierOf(a)) ||

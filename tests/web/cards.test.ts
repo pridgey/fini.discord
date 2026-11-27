@@ -140,6 +140,18 @@ describe("filtering", () => {
     expect(names({ sort: "rarity" })[0]).toBe("Broly");
   });
 
+  test("series sort keeps a character's cards from every set together, rarest last", () => {
+    const held = [
+      card({ id: "v5fa", card_name: "Vegeta", series: "Dragon Ball Z", rarity: "full_art", set: 5 }),
+      card({ id: "k1", card_name: "Katara", series: "Avatar", set: 3 }),
+      card({ id: "g1", card_name: "Goku", series: "Dragon Ball Z", rarity: "uncommon", set: 1 }),
+      card({ id: "v1u", card_name: "Vegeta", series: "Dragon Ball Z", rarity: "uncommon", set: 1 }),
+      card({ id: "v5c", card_name: "Vegeta", series: "Dragon Ball Z", set: 5 }),
+    ];
+    const shown = applyFilters(held, { ...NO_FILTERS, sort: "series" }, meta);
+    expect(shown.map((entry) => entry.def.id)).toEqual(["k1", "g1", "v5c", "v1u", "v5fa"]);
+  });
+
   test("the input is not reordered", () => {
     const before = cards.map((entry) => entry.id);
     applyFilters(cards, { ...NO_FILTERS, sort: "name" }, meta);
