@@ -319,9 +319,8 @@ describe("finicards v2 keywords", () => {
       expect(attack.multiplier).toBe(1.5);
       expect(attack.attackStat).toBe(10);
       expect(attack.attackValue).toBe(15);
-      // Display shows the type it counts as; the stat swung is still Power.
+      // The stat swung is still Power.
       expect(attack.printedType).toBe("power");
-      expect(attack.attackType).toBe("wit");
     });
 
     it("lets Guard shut Adapt back down to neutral", () => {
@@ -338,7 +337,6 @@ describe("finicards v2 keywords", () => {
       });
 
       expect(result.rounds[0].challenger.multiplier).toBe(1);
-      expect(result.rounds[0].challenger.attackType).toBe("power");
     });
 
     it("denies a normal type multiplier to a Guard card", () => {

@@ -65,8 +65,6 @@ export type SideCombat = {
   card: BattleCard;
   /** Printed type. */
   printedType: CardType;
-  /** Type used for the matchup after keywords (`Adapt`). */
-  attackType: CardType;
   /** The printed type stat before bonuses. */
   baseAttackStat: number;
   /** The type stat after keyword bonuses. */

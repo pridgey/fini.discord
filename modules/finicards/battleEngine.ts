@@ -10,7 +10,6 @@ import { combatKeyword, createSideState, findKeyword } from "./keywords";
 import type { BattleRules } from "./rules";
 import {
   RULES,
-  TYPE_BEATEN_BY,
   TYPE_PRIORITY,
   typeMultiplierFor,
 } from "./rules";
@@ -235,16 +234,9 @@ export const resolveRound = ({
       defendingStat + opponent.defenseBonus - self.pierce,
     );
 
-    // `Adapt` does not change which stat the card swings with, only whether the
-    // matchup counts as advantaged - so this is display-only.
-    const effectiveType = self.adapted
-      ? TYPE_BEATEN_BY[defenderCardOfThis.type]
-      : attackType;
-
     return {
       card: cards[side],
       printedType: attackType,
-      attackType: effectiveType,
       baseAttackStat: cards[side].stats[attackType],
       attackStat: self.attackStat,
       multiplier: self.multiplier,

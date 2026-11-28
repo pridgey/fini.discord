@@ -407,8 +407,7 @@ export const centreColumn = (
 
   if (bonused) {
     const combat = roundResult[bonused];
-    // The printed type: it's the stat the card swings with. An Adapt card's
-    // `attackType` is the type that beats its opponent, which it never uses.
+    // The printed type: it's the stat the card swings with, Adapt or not.
     const palette = TYPE_PALETTES[combat.printedType];
     const label = `${STAT_LABELS[combat.printedType].full} ×${
       combat.multiplier
