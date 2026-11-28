@@ -189,6 +189,26 @@ describe("the dungeon fight image", () => {
     }
   });
 
+  it("names an Adapt card's bonus by the stat it swings with", async () => {
+    const { centreColumn } = await import("../../modules/finicards/cardArt");
+    const shipped = RULES.keywordsEnabled;
+    RULES.keywordsEnabled = true;
+    const round = resolveMatch({
+      challengerLineup: [card("Witch", "wit", { power: 2, wit: 15, heart: 2 })],
+      defenderLineup: [
+        {
+          ...card("Yuki", "wit", { power: 2, wit: 12, heart: 2 }),
+          keyword: "adapt",
+        },
+      ],
+    }).rounds[0];
+    RULES.keywordsEnabled = shipped;
+    expect(round.defender.multiplier).toBeGreaterThan(1);
+    const svg = centreColumn(round, 168, null);
+    expect(svg).toContain("WIT ×");
+    expect(svg).not.toContain("POWER ×");
+  });
+
   it("leaves the round label off a one-round fight", async () => {
     const { centreColumn } = await import("../../modules/finicards/cardArt");
     expect(centreColumn(fight(), 168)).toContain("ROUND 1");
