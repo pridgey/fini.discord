@@ -21,6 +21,8 @@ export type Data = {
 
 const META_ID = "finicardsmeta00";
 
+// Pocketbase serves at most 1,000 rows a page. Pages are fetched one after
+// another, so the fewer there are, the fewer round trips to the mailbox.
 const load = async (): Promise<Data> => {
   const [meta, players, definitions, rows, decks] = await Promise.all([
     pb
@@ -29,8 +31,8 @@ const load = async (): Promise<Data> => {
       .then((row) => ({ ...DEFAULT_META, ...(row.data as Partial<Meta>) }))
       .catch(() => DEFAULT_META),
     pb.collection("web_player").getFullList<Player>({ sort: "-cards" }),
-    pb.collection("web_definition").getFullList<Definition>({ batch: 500 }),
-    pb.collection("web_card").getFullList<CardRow>({ batch: 500 }),
+    pb.collection("web_definition").getFullList<Definition>({ batch: 1000 }),
+    pb.collection("web_card").getFullList<CardRow>({ batch: 1000 }),
     pb.collection("web_deck").getFullList<Deck>({ sort: "name" }),
   ]);
 
