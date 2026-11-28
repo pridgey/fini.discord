@@ -7,7 +7,9 @@ import type {
 import { DECK_SIZE, MAX_DECKS_PER_USER } from "../../modules/finicards/decks";
 import {
   decideCardMark,
+  decideCardMarks,
   decideCardShow,
+  markedMessage,
   decideDeckRequest,
 } from "../../modules/finicards/webSync/requests";
 import {
@@ -386,6 +388,70 @@ describe("showing a card in Discord from the site", () => {
     ]) {
       expect(decideCardShow(payload, owned).ok).toBe(false);
     }
+  });
+});
+
+describe("batched card mark requests", () => {
+  const owned = new Map([
+    ["fav", { favorite: true, to_sell: false }],
+    ["plain", { favorite: false, to_sell: false }],
+    ["other", { favorite: false, to_sell: false }],
+  ]);
+
+  test("applies entries in order and reports only real changes", () => {
+    const decision = decideCardMarks(
+      {
+        cards: [
+          { card: "plain", to_sell: true },
+          { card: "plain", favorite: true },
+          { card: "other", to_sell: true },
+          { card: "other", to_sell: false },
+          { card: "fav", favorite: true },
+        ],
+      },
+      owned,
+    );
+    expect(decision).toEqual({
+      ok: true,
+      skipped: 0,
+      changes: [{ cardId: "plain", favorite: true, to_sell: false }],
+    });
+  });
+
+  test("skips a card that has gone, keeps the rest", () => {
+    const decision = decideCardMarks(
+      { cards: [{ card: "sold", to_sell: true }, { card: "plain", to_sell: true }] },
+      owned,
+    );
+    expect(decision).toEqual({
+      ok: true,
+      skipped: 1,
+      changes: [{ cardId: "plain", favorite: false, to_sell: true }],
+    });
+    if (decision.ok)
+      expect(markedMessage(decision.changes, decision.skipped)).toBe(
+        "Marked to sell. 1 card is no longer in your collection.",
+      );
+  });
+
+  test("one unreadable entry refuses them all", () => {
+    for (const cards of [
+      [{ card: "plain", to_sell: true }, { card: "other", to_sell: "yes" }],
+      [{ card: "plain", to_sell: true }, { card: "sold", favorite: true, to_sell: true }],
+      [{ card: "plain", to_sell: true }, null],
+      "plain",
+      Array.from({ length: 2001 }, () => ({ card: "plain", to_sell: true })),
+    ]) {
+      expect(decideCardMarks({ cards }, owned).ok).toBe(false);
+    }
+  });
+
+  test("a single mark still reads as before", () => {
+    expect(decideCardMarks({ card: "plain", favorite: true }, owned)).toEqual({
+      ok: true,
+      skipped: 0,
+      changes: [{ cardId: "plain", favorite: true, to_sell: false }],
+    });
   });
 });
 

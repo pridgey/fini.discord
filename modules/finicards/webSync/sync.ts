@@ -20,6 +20,7 @@ import {
 } from "../decks";
 import { GRADE_LABEL, KEYWORDS } from "../keywords";
 import { RULES, TYPE_BEATS } from "../rules";
+import { FINI_BUYBACK, FOIL_BUYBACK_BONUS } from "../market";
 import { paced, remote, signIn } from "./remote";
 import {
   artKeyOf,
@@ -124,6 +125,8 @@ export const buildMeta = (): Record<string, unknown> => ({
     ]),
   ),
   legendary: LEGENDARY_GIF_EFFECTS,
+  // What Fini pays, so the site can total a to-sell list.
+  sell: { buyback: FINI_BUYBACK, foilBonus: FOIL_BUYBACK_BONUS },
 });
 
 const readLocal = async (

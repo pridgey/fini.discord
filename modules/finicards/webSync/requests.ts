@@ -213,6 +213,75 @@ export const decideCardMark = (
   return { ok: true, cardId: card, ...marks };
 };
 
+/** Most marks one request may carry: a whole collection's duplicates, with room. */
+export const MAX_MARKS_AT_ONCE = 2000;
+
+export type MarkChange = { cardId: string } & CardMarks;
+
+/**
+ * Decides a request to mark one card or many. Many is `{ cards: [...] }`, each
+ * entry shaped as a single mark, applied in order. One unreadable entry
+ * refuses the lot. A card the player no longer holds is skipped: it was sold or
+ * traded while the request waited, and the rest still stand.
+ *
+ * @returns Only the cards whose marks actually change
+ */
+export const decideCardMarks = (
+  payload: unknown,
+  owned: Map<string, CardMarks>,
+):
+  | { ok: false; reason: string }
+  | { ok: true; changes: MarkChange[]; skipped: number } => {
+  const unreadable = {
+    ok: false as const,
+    reason: "That request could not be read.",
+  };
+  if (!payload || typeof payload !== "object" || Array.isArray(payload))
+    return unreadable;
+  const { cards } = payload as Record<string, unknown>;
+  const entries = cards === undefined ? [payload] : cards;
+  if (!Array.isArray(entries) || entries.length > MAX_MARKS_AT_ONCE)
+    return unreadable;
+
+  // Later entries see what earlier ones did.
+  const now = new Map(owned);
+  const changed = new Set<string>();
+  let skipped = 0;
+  for (const entry of entries) {
+    const decision = decideCardMark(entry, now);
+    if (!decision.ok) {
+      const card = (entry as Record<string, unknown> | null)?.card;
+      if (typeof card === "string" && card && !now.has(card)) {
+        // Read the entry again as if the card were there: a bad shape still refuses.
+        const shape = decideCardMark(
+          entry,
+          new Map([[card, { favorite: false, to_sell: false }]]),
+        );
+        if (shape.ok) {
+          skipped += 1;
+          continue;
+        }
+      }
+      return decision;
+    }
+    now.set(decision.cardId, {
+      favorite: decision.favorite,
+      to_sell: decision.to_sell,
+    });
+    changed.add(decision.cardId);
+  }
+
+  const changes = [...changed]
+    .map((cardId) => ({ cardId, ...now.get(cardId)! }))
+    .filter((change) => {
+      const before = owned.get(change.cardId)!;
+      return (
+        before.favorite !== change.favorite || before.to_sell !== change.to_sell
+      );
+    });
+  return { ok: true, changes, skipped };
+};
+
 /**
  * The Discord id behind a mailbox user, as Pocketbase recorded it at sign-in.
  * Read from the mailbox's own table - never from anything the request says.
@@ -282,7 +351,7 @@ export const resolveRequest = async (
   }
 
   if (request.kind === "card_mark") {
-    const decision = decideCardMark(
+    const decision = decideCardMarks(
       request.payload,
       new Map(
         collection.map((card) => [
@@ -292,19 +361,17 @@ export const resolveRequest = async (
       ),
     );
     if (!decision.ok) return reject(decision.reason);
-    await pb
-      .collection<V2UserCardRecord>(V2_USER_CARD)
-      .update(decision.cardId, {
-        favorite: decision.favorite,
-        to_sell: decision.to_sell,
-      });
+    for (const change of decision.changes) {
+      await pb
+        .collection<V2UserCardRecord>(V2_USER_CARD)
+        .update(change.cardId, {
+          favorite: change.favorite,
+          to_sell: change.to_sell,
+        });
+    }
     return {
       status: "applied",
-      message: decision.favorite
-        ? "Marked a favorite."
-        : decision.to_sell
-          ? "Marked to sell."
-          : "Unmarked.",
+      message: markedMessage(decision.changes, decision.skipped),
     };
   }
 
@@ -347,6 +414,24 @@ export const resolveRequest = async (
     message: `Saved ${decision.name}.`,
     deck: created.id,
   };
+};
+
+/** "Marked a favorite.", or for many, "Marked 12 cards." */
+export const markedMessage = (changes: MarkChange[], skipped = 0): string => {
+  const gone =
+    skipped > 0
+      ? ` ${skipped} ${skipped === 1 ? "card is" : "cards are"} no longer in your collection.`
+      : "";
+  if (changes.length !== 1)
+    return `Marked ${changes.length} card${changes.length === 1 ? "" : "s"}.${gone}`;
+  const [change] = changes;
+  return `${
+    change.favorite
+      ? "Marked a favorite."
+      : change.to_sell
+        ? "Marked to sell."
+        : "Unmarked."
+  }${gone}`;
 };
 
 export const pendingRequests = async (): Promise<WebRequestRecord[]> =>

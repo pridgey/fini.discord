@@ -131,12 +131,17 @@ export const startWebSync = (
                 "Something went wrong on Fini's side. Nothing was changed.",
             };
           });
-          // The deck is in the mailbox before the site is told it was saved.
-          // Showing a card changes nothing there.
-          if (outcome.status === "applied" && request.kind !== "card_show") {
+          // A deck is in the mailbox before the site is told it was saved: the
+          // deck editor reloads on the answer. The site shows a mark the moment
+          // it's made, so a mark is answered first and sent up after. Showing a
+          // card changes nothing there.
+          const applied = outcome.status === "applied";
+          const syncFirst = applied && request.kind.startsWith("deck_");
+          if (syncFirst) await syncOnce(serverNames()).catch(() => undefined);
+          await answerRequest(request, outcome);
+          if (applied && request.kind === "card_mark") {
             await syncOnce(serverNames()).catch(() => undefined);
           }
-          await answerRequest(request, outcome);
         }
       });
     } catch (error) {
