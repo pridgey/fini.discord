@@ -89,11 +89,54 @@ export type DeckRequest =
   | { kind: "deck_delete"; payload: { deckId: string } }
   /** Fini posts the card in the server's Finicards channel, as the View button does. */
   | { kind: "card_show"; payload: { card: string } }
-  /** A favorite or to-sell mark. Setting one clears the other. */
-  | { kind: "card_mark"; payload: { card: string; favorite?: boolean; to_sell?: boolean } };
+  /** Favorite or to-sell marks, for one card or many. Setting one clears the other. */
+  | {
+      kind: "card_mark";
+      payload: MarkPayload | { cards: MarkPayload[] };
+    };
 
-const ANSWER_EVERY_MS = 600;
+type MarkPayload = { card: string; favorite?: boolean; to_sell?: boolean };
+
+/**
+ * The answer arrives over the mailbox's live updates; asking again on a slow
+ * timer only covers a dropped connection. Every ask is a request against the
+ * host's hourly allowance, so it is not done often.
+ */
+const CHECK_EVERY_MS = 3_000;
 const ANSWER_WITHIN_MS = 25_000;
+
+/** Fini's answer to a request, or null if none came in time. */
+const answerTo = (id: string): Promise<RequestRow | null> =>
+  new Promise((resolve) => {
+    const requests = pb.collection("web_request");
+    let done = false;
+    let unsubscribe: (() => Promise<void>) | null = null;
+    const check = async () => {
+      const row = await requests.getOne<RequestRow>(id).catch(() => null);
+      if (row && row.status !== "pending") finish(row);
+    };
+    const timer = setInterval(() => void check(), CHECK_EVERY_MS);
+    const deadline = setTimeout(() => finish(null), ANSWER_WITHIN_MS);
+    function finish(row: RequestRow | null) {
+      if (done) return;
+      done = true;
+      clearInterval(timer);
+      clearTimeout(deadline);
+      void unsubscribe?.().catch(() => undefined);
+      resolve(row);
+    }
+    requests
+      .subscribe<RequestRow>(id, (event) => {
+        if (event.record.status !== "pending") finish(event.record);
+      })
+      .then((stop) => {
+        unsubscribe = stop;
+        if (done) void stop().catch(() => undefined);
+        // An answer that came before the subscription did.
+        else void check();
+      })
+      .catch(() => undefined);
+  });
 
 export type RequestResult = { ok: boolean; message: string; deck: string };
 
@@ -119,17 +162,8 @@ export const ask = async (serverId: string, request: DeckRequest): Promise<Reque
     return { ok: false, message: "The request could not be sent. Nothing was changed.", deck: "" };
   }
 
-  const deadline = Date.now() + ANSWER_WITHIN_MS;
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, ANSWER_EVERY_MS));
-    const row = await pb
-      .collection("web_request")
-      .getOne<RequestRow>(left.id)
-      .catch(() => null);
-    if (row && row.status !== "pending") {
-      return { ok: row.status === "applied", message: row.message, deck: row.deck };
-    }
-  }
+  const row = await answerTo(left.id);
+  if (row) return { ok: row.status === "applied", message: row.message, deck: row.deck };
   return {
     ok: false,
     message: "Fini has not answered. It may be offline - your change will not be made late.",

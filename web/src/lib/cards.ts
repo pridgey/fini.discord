@@ -1,4 +1,4 @@
-import type { Card, CardType, Meta } from "./types";
+import type { Card, CardType, Deck, Meta } from "./types";
 
 /** Everything about a card that is worked out rather than stored. Pure. */
 
@@ -360,4 +360,94 @@ export const autoFill = (chosen: string[], pool: Card[], target: number): string
     .slice(0, Math.max(target - chosen.length, 0))
     .map((card) => card.id);
   return [...chosen, ...extra];
+};
+
+/* --------------------------------------------------------------- selling --- */
+
+/**
+ * Why a copy is kept out of bulk selling. Fini checks the same things, and
+ * more (a card in a fight), when a sale is made: this only decides what the
+ * site offers to mark.
+ */
+export type Keep = "favorite" | "in_deck" | "rare" | "foil";
+
+export const KEEP_LABEL: Record<Keep, string> = {
+  favorite: "favorites",
+  in_deck: "cards in decks",
+  rare: "Full Art or rarer",
+  foil: "foils",
+};
+
+/** Anything at or above Full Art: Summoned, Secret Art and Legendary too. */
+export const isRare = (card: Card): boolean =>
+  !!card.legendary || card.def.secret_art || (card.def.rarity !== "common" && card.def.rarity !== "uncommon");
+
+export const keepReasons = (card: Card, inDeck: Set<string>): Keep[] => {
+  const reasons: Keep[] = [];
+  if (card.favorite) reasons.push("favorite");
+  if (inDeck.has(card.id)) reasons.push("in_deck");
+  if (isRare(card)) reasons.push("rare");
+  if (card.foil) reasons.push("foil");
+  return reasons;
+};
+
+/** What Fini pays for a copy, as the bot works it out. */
+export const buybackOf = (card: Card, meta: Meta): number => {
+  const key = card.legendary ? "legendary" : card.def.secret_art ? "secret_art" : card.def.rarity;
+  const base = meta.sell.buyback[key] ?? 0;
+  return card.foil ? Math.ceil(base * meta.sell.foilBonus) : base;
+};
+
+const GRADES = ["minor", "standard", "strong", "mythic"];
+
+const gradeRank = (card: Card, meta: Meta): number =>
+  GRADES.indexOf((keywordOf(card, meta)?.grade ?? "").toLowerCase()) + 1;
+
+/** Of several copies, the one worth keeping: best ability, lowest number, first owned. Matches Fini. */
+export const bestCopy = (copies: Card[], meta: Meta): Card =>
+  [...copies].sort(
+    (a, b) =>
+      gradeRank(b, meta) - gradeRank(a, meta) ||
+      (a.serial || Infinity) - (b.serial || Infinity) ||
+      a.acquired.localeCompare(b.acquired) ||
+      a.id.localeCompare(b.id),
+  )[0];
+
+export type DuplicatePlan = {
+  /** Copies to mark To sell that aren't marked already. */
+  mark: Card[];
+  /** What Fini would pay for them. */
+  value: number;
+  /** Spare copies left alone, counted by their first reason. */
+  kept: Partial<Record<Keep, number>>;
+};
+
+/**
+ * The spare copies of every card held more than once. A protected copy
+ * (favorite, in a deck, Full Art or rarer, foil) is never picked, and of each
+ * card at least one copy stays unmarked: a protected one if there is one,
+ * otherwise the best of the rest.
+ */
+export const duplicatesToSell = (cards: Card[], decks: Deck[], meta: Meta): DuplicatePlan => {
+  const inDeck = new Set(decks.flatMap((deck) => deck.cards ?? []));
+  const byCard = new Map<string, Card[]>();
+  for (const card of cards) byCard.set(card.def.id, [...(byCard.get(card.def.id) ?? []), card]);
+
+  const mark: Card[] = [];
+  const kept: Partial<Record<Keep, number>> = {};
+  for (const copies of byCard.values()) {
+    if (copies.length < 2) continue;
+    const free: Card[] = [];
+    let guarded = 0;
+    for (const copy of copies) {
+      const [first] = keepReasons(copy, inDeck);
+      if (first) {
+        guarded += 1;
+        kept[first] = (kept[first] ?? 0) + 1;
+      } else free.push(copy);
+    }
+    const keep = guarded > 0 || free.length === 0 ? null : bestCopy(free, meta);
+    mark.push(...free.filter((copy) => copy !== keep && !copy.to_sell));
+  }
+  return { mark, value: mark.reduce((sum, card) => sum + buybackOf(card, meta), 0), kept };
 };

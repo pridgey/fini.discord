@@ -6,6 +6,10 @@ import { DecksPage } from "./components/DecksPage";
 import { Login } from "./components/Login";
 import { devSignIn, pb, signOut, viewer, type Viewer } from "./lib/pb";
 import { go, useData, useRemembered, useRoute } from "./lib/store";
+import { useMarks, withMarks } from "./lib/marks";
+import type { Card } from "./lib/types";
+
+const NO_CARDS: Card[] = [];
 
 type Toast = { id: number; text: string; ok: boolean };
 
@@ -46,9 +50,17 @@ const Signed = ({ who }: { who: Viewer }) => {
     ? server
     : (players[0]?.server_id ?? "");
 
+  // Favorite and To sell show at once; Fini is told behind them.
+  const refused = useCallback((message: string) => toast(message, false), [toast]);
+  const { shown, mark } = useMarks(data?.cards ?? NO_CARDS, refused);
+
   const cards = useMemo(
-    () => (data?.cards ?? []).filter((card) => card.server_id === serverId),
-    [data, serverId],
+    () =>
+      withMarks(
+        (data?.cards ?? NO_CARDS).filter((card) => card.server_id === serverId),
+        shown,
+      ),
+    [data, serverId, shown],
   );
   const decks = useMemo(
     () => (data?.decks ?? []).filter((deck) => deck.server_id === serverId),
@@ -90,7 +102,7 @@ const Signed = ({ who }: { who: Viewer }) => {
       </Empty>
     );
   } else if (route.page === "collection") {
-    page = <CollectionPage key={serverId} cards={cards} decks={decks} meta={data.meta} onMarked={reload} />;
+    page = <CollectionPage key={serverId} cards={cards} decks={decks} meta={data.meta} onMark={mark} />;
   } else if (route.page === "decks") {
     page = <DecksPage cards={cards} decks={decks} meta={data.meta} />;
   } else {

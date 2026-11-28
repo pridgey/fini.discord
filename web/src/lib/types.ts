@@ -77,6 +77,8 @@ export type Meta = {
   rules: { statTotal: number; typeBeats: Record<CardType, CardType> };
   keywords: Record<string, { name: string; grade: string; description: string }>;
   legendary: Record<string, { tier: number; blurb: string }>;
+  /** What Fini pays for a copy, by rarity, and how much more for a foil. */
+  sell: { buyback: Record<string, number>; foilBonus: number };
 };
 
 /** Used until Fini's own copy arrives, and if it never does. */
@@ -85,6 +87,10 @@ export const DEFAULT_META: Meta = {
   rules: { statTotal: 15, typeBeats: { power: "wit", wit: "heart", heart: "power" } },
   keywords: {},
   legendary: {},
+  sell: {
+    buyback: { common: 2, uncommon: 5, full_art: 10, summoned: 50, secret_art: 25, legendary: 50 },
+    foilBonus: 1.5,
+  },
 };
 
 export type RequestRow = {

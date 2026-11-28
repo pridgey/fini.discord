@@ -286,7 +286,7 @@ code { padding: 2px 6px; border-radius: 6px; background: var(--panel-2); }
 
 .summary {
   display: grid;
-  grid-template-columns: minmax(200px, 1fr) minmax(200px, 1fr) minmax(0, 2.4fr);
+  grid-template-columns: repeat(3, minmax(180px, 1fr)) minmax(0, 2.4fr);
   gap: 14px;
   margin-bottom: 18px;
 }
@@ -305,6 +305,12 @@ code { padding: 2px 6px; border-radius: 6px; background: var(--panel-2); }
 .stat-tile > b { font-family: var(--display); font-size: 34px; font-weight: 700; line-height: 1.1; }
 .stat-tile small { color: var(--muted); font-size: 13px; }
 .stat-tile .mix { margin-top: auto; padding-top: 6px; }
+.stat-tile code { font-size: 12px; }
+.tile-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: auto; padding-top: 4px; font-size: 13px; }
+.tile-actions .link:disabled { opacity: 0.45; cursor: default; text-decoration: none; }
+.tile-confirm { display: grid; gap: 8px; margin-top: 6px; padding: 12px; border: 1px solid rgba(255, 154, 138, 0.45); border-radius: 12px; background: rgba(255, 154, 138, 0.06); font-size: 13px; }
+.tile-confirm .tile-actions { padding-top: 2px; }
+.tile-confirm .button { padding: 7px 12px; font-size: 13px; }
 
 .sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 4px; }
 
@@ -1115,7 +1121,7 @@ blockquote { margin: 0; padding-left: 12px; border-left: 2px solid var(--line-2)
 /* ------------------------------------------------------------- responsive */
 
 @media (max-width: 1040px) {
-  .summary { grid-template-columns: 1fr 1fr; }
+  .summary { grid-template-columns: repeat(3, 1fr); }
   .stat-sets { grid-column: 1 / -1; }
   .editor { grid-template-columns: 1fr; }
   .editor-deck { position: static; order: -1; max-height: none; grid-template-rows: none; }

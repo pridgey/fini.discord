@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
   applyFilters,
   autoFill,
+  buybackOf,
+  duplicatesToSell,
   compositionOf,
   deckProblem,
   filtersActive,
@@ -15,6 +17,7 @@ import {
   tierOf,
 } from "../../web/src/lib/cards";
 import { DEFAULT_META, type Card, type Definition, type Meta } from "../../web/src/lib/types";
+import { applyChange, settle, withMarks } from "../../web/src/lib/marks";
 
 const meta: Meta = {
   ...DEFAULT_META,
@@ -285,5 +288,78 @@ describe("favorite and to-sell filters", () => {
   test("count as filters, so Clear clears them", () => {
     expect(filtersActive({ ...NO_FILTERS, favorite: true })).toBe(true);
     expect(filtersActive({ ...NO_FILTERS, toSell: true })).toBe(true);
+  });
+});
+
+describe("selling", () => {
+  const copyOf = (first: Card, copy: Partial<Card> = {}) => card(first.def, { definition: first.def.id, ...copy });
+
+  test("prices a copy as Fini does", () => {
+    expect(buybackOf(card(), meta)).toBe(2);
+    expect(buybackOf(card({}, { foil: true }), meta)).toBe(3);
+    expect(buybackOf(card({ rarity: "full_art", secret_art: true }), meta)).toBe(25);
+    expect(buybackOf(card({ rarity: "full_art" }, { legendary: "cosmos" }), meta)).toBe(50);
+  });
+
+  test("marks the spare copies and keeps the best one", () => {
+    const first = card({}, { serial: 3 });
+    const better = copyOf(first, { keyword: "vanguard", serial: 9 });
+    const third = copyOf(first, { serial: 1 });
+    const single = card();
+    const plan = duplicatesToSell([first, better, third, single], [], meta);
+    expect(plan.mark.map((c) => c.id).sort()).toEqual([first.id, third.id].sort());
+    expect(plan.value).toBe(4);
+  });
+
+  test("never marks a protected copy, and lets it be the one kept", () => {
+    const fav = card({}, { favorite: true });
+    const foil = copyOf(fav, { foil: true });
+    const decked = copyOf(fav);
+    const spare = copyOf(fav);
+    const fullArt = card({ rarity: "full_art" });
+    const fullArtSpare = copyOf(fullArt);
+    const plan = duplicatesToSell(
+      [fav, foil, decked, spare, fullArt, fullArtSpare],
+      [{ id: "d", owner: "u1", server_id: "s1", name: "Main", cards: [decked.id], updated: "" }],
+      meta,
+    );
+    expect(plan.mark.map((c) => c.id)).toEqual([spare.id]);
+    expect(plan.kept).toEqual({ favorite: 1, foil: 1, in_deck: 1, rare: 2 });
+  });
+
+  test("leaves out copies already marked", () => {
+    const first = card();
+    const marked = copyOf(first, { to_sell: true });
+    const spare = copyOf(first);
+    const plan = duplicatesToSell([first, marked, spare], [], meta);
+    expect(plan.mark).toHaveLength(1);
+  });
+});
+
+describe("marks shown before Fini answers", () => {
+  test("setting one mark clears the other", () => {
+    expect(applyChange({ favorite: true, to_sell: false }, { card: "c", to_sell: true })).toEqual({
+      favorite: false,
+      to_sell: true,
+    });
+    expect(applyChange({ favorite: false, to_sell: true }, { card: "c", to_sell: false })).toEqual({
+      favorite: false,
+      to_sell: false,
+    });
+  });
+
+  test("show over the loaded cards until the cards agree", () => {
+    const loaded = card();
+    const shown = new Map([[loaded.id, { favorite: true, to_sell: false, seq: 1 }]]);
+    expect(withMarks([loaded], shown)[0].favorite).toBe(true);
+    // Still on its way: kept whatever the cards say.
+    expect(settle(shown, [loaded], new Set([loaded.id])).size).toBe(1);
+    // Answered, but the cards haven't caught up yet.
+    expect(settle(shown, [loaded], new Set()).size).toBe(1);
+    // Caught up: let go, and nothing else changes.
+    const caughtUp = { ...loaded, favorite: true };
+    expect(settle(shown, [caughtUp], new Set()).size).toBe(0);
+    const unrelated = new Map([[loaded.id, { favorite: false, to_sell: false, seq: 1 }]]);
+    expect(settle(unrelated, [loaded], new Set())).not.toBe(unrelated);
   });
 });

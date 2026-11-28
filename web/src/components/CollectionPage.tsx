@@ -1,7 +1,11 @@
 import { useMemo, useState } from "react";
 import {
   applyFilters,
+  buybackOf,
   compositionOf,
+  duplicatesToSell,
+  KEEP_LABEL,
+  type Keep,
   NO_FILTERS,
   gapsApply,
   layoutCollection,
@@ -22,13 +26,13 @@ export const CollectionPage = ({
   cards,
   decks,
   meta,
-  onMarked,
+  onMark,
 }: {
   cards: Card[];
   decks: Deck[];
   meta: Meta;
-  /** Loads the collection again, after Fini has marked a card. */
-  onMarked?: () => Promise<void>;
+  /** Marks cards: shown at once, and sent to Fini behind the scenes. */
+  onMark?: (cards: Card[], change: { favorite?: boolean; to_sell?: boolean }) => void;
 }) => {
   // A collection opens as a binder: every set in number order.
   const [filters, setFilters] = useState<Filters>({ ...NO_FILTERS, sort: "set" });
@@ -55,6 +59,16 @@ export const CollectionPage = ({
   const specials = cards.filter((card) => card.legendary || card.def.secret_art).length;
   const canGap = gapsApply(filters);
 
+  // The to-sell list, what it's worth, and the spare copies that could join it.
+  const toSell = useMemo(() => cards.filter((card) => card.to_sell), [cards]);
+  const toSellValue = toSell.reduce((sum, card) => sum + buybackOf(card, meta), 0);
+  const spares = useMemo(() => duplicatesToSell(cards, decks, meta), [cards, decks, meta]);
+  const [confirming, setConfirming] = useState(false);
+  const keptNote = (Object.keys(KEEP_LABEL) as Keep[])
+    .filter((reason) => spares.kept[reason])
+    .map((reason) => KEEP_LABEL[reason])
+    .join(", ");
+
   if (cards.length === 0) {
     return (
       <Empty title="No cards on this server yet">
@@ -75,6 +89,62 @@ export const CollectionPage = ({
           <span>Foils</span>
           <b>{foils}</b>
           <small>{specials ? `${specials} Secret Art or Legendary` : "No Secret Arts or Legendaries yet"}</small>
+        </div>
+        <div className="stat-tile stat-sell">
+          <span>To sell</span>
+          <b>{toSell.length}</b>
+          <small>
+            {toSell.length
+              ? <>Fini pays {toSellValue.toLocaleString("en-US")} fc. Sell them with <code>/finicard sell-marked</code>.</>
+              : "Nothing marked yet."}
+          </small>
+          <div className="tile-actions">
+            {toSell.length > 0 && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => setFilters({ ...NO_FILTERS, sort: filters.sort, toSell: !filters.toSell })}
+              >
+                {filters.toSell ? "Show all" : "Show them"}
+              </button>
+            )}
+            <button
+              type="button"
+              className="link"
+              disabled={!onMark || spares.mark.length === 0}
+              title={spares.mark.length === 0 ? "No spare copies to mark" : undefined}
+              onClick={() => setConfirming(true)}
+            >
+              Mark duplicates…
+            </button>
+          </div>
+          {confirming && (
+            <div className="tile-confirm" role="alertdialog" aria-label="Mark duplicates to sell">
+              <p>
+                Mark <b>{spares.mark.length}</b> spare {spares.mark.length === 1 ? "copy" : "copies"} to sell? Fini
+                would pay {spares.value.toLocaleString("en-US")} fc for them.
+              </p>
+              <p className="hint">
+                One copy of every card stays unmarked{keptNote ? `, and ${keptNote} are left alone` : ""}. Nothing is
+                sold until you run <code>/finicard sell-marked</code>.
+              </p>
+              <div className="tile-actions">
+                <button
+                  type="button"
+                  className="button primary"
+                  onClick={() => {
+                    onMark?.(spares.mark, { to_sell: true });
+                    setConfirming(false);
+                  }}
+                >
+                  Mark {spares.mark.length}
+                </button>
+                <button type="button" className="button" onClick={() => setConfirming(false)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
         </div>
         <div className="stat-tile stat-sets">
           <span>Sets</span>
@@ -198,7 +268,7 @@ export const CollectionPage = ({
           decks={decks}
           onPick={(card) => setOpen({ card, copies: open.copies })}
           onClose={() => setOpen(null)}
-          onMarked={onMarked}
+          onMark={onMark}
         />
       )}
     </>
