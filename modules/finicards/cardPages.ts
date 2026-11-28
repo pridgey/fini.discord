@@ -8,6 +8,7 @@ import {
 import { BINDER_PAGE_SIZE } from "./cardArt";
 import { DECK_SIZE, loadDeck } from "./decks";
 import { compositionString } from "./ui/theme";
+import { DECK_HEADING_PREFIX } from "./ui/bulkSellButton";
 import { pb } from "../../utilities/pocketbase";
 
 /**
@@ -122,7 +123,7 @@ export const buildDeckPages = async (
   return buildCardPages({
     viewerId: input.viewerId,
     binder: input.binder,
-    heading: `Deck: ${deck.name} — ${contents.cards.length} cards ${compositionString(composition)}${
+    heading: `${DECK_HEADING_PREFIX}${deck.name} — ${contents.cards.length} cards ${compositionString(composition)}${
       notes.length > 0 ? ` · ⚠️ ${notes.join(", ")}` : ""
     }`,
     filter: deckFilter(deck, contents.cards),

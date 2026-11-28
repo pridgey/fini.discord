@@ -5,6 +5,10 @@ import { NEUTRAL_ACCENT, cardLine } from "../../modules/finicards/ui/theme";
 import type { V2UserCardRecord } from "../../types/PocketbaseTablesV2";
 import { QueryFunction, ResultsBuilder } from "../../types/QueryTypes";
 import { v2CardCollectionQuery } from "./finicardCollection.query";
+import {
+  addFooter,
+  offersBulkSell,
+} from "../../modules/finicards/ui/bulkSellButton";
 
 /**
  * The finicards v2 collection as a binder: a page of cards as one picture.
@@ -64,10 +68,12 @@ const buildV2CardBinderResult = async ({
     );
   }
 
-  container.addTextDisplayComponents((text) =>
-    text.setContent(
-      "-# Pockets read left to right, top row first. Stats read power/wit/heart.",
-    ),
+  addFooter(
+    container,
+    "-# Pockets read left to right, top row first. Stats read power/wit/heart.",
+    offersBulkSell(items, userId, queryString)
+      ? { contextId, viewerId: userId }
+      : null,
   );
 
   return {

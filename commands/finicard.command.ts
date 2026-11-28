@@ -27,6 +27,7 @@ import {
   SET_PACK_COST,
 } from "../modules/finicards/packs";
 import { runSell } from "../modules/finicards/sellFlow";
+import { MARKED_SOURCE, previewSale } from "../modules/finicards/bulkSell";
 import { runTrade } from "../modules/finicards/tradeFlow";
 import { buildAbilitiesMessage } from "../modules/finicards/ui/abilitiesMessage";
 import type { FinicardContext } from "./finicard/context";
@@ -430,6 +431,13 @@ export const data = new SlashCommandBuilder()
   )
   .addSubcommand((sub) =>
     sub
+      .setName("sell-marked")
+      .setDescription(
+        "Sell Fini every card you marked To sell on the website, after a look at what goes",
+      ),
+  )
+  .addSubcommand((sub) =>
+    sub
       .setName("trade")
       .setDescription(
         "Offer another player a trade: your cards and fc for theirs",
@@ -585,10 +593,15 @@ export const execute: SlashCommand["execute"] = async (
     identifier: `${interaction.user.username}-${serverName}`,
   };
 
-  /* A practice battle, the dungeon tutorial and the abilities guide are shown
-     only to the player running them, and whether a reply is ephemeral is
+  /* A practice battle, the dungeon tutorial, the abilities guide and a bulk
+     sale's confirmation are shown only to the player running them, and whether a reply is ephemeral is
      fixed at the moment it is deferred. */
-  const isPrivate = ["practice", "dungeon-tutorial", "abilities"].includes(
+  const isPrivate = [
+    "practice",
+    "dungeon-tutorial",
+    "abilities",
+    "sell-marked",
+  ].includes(
     interaction.options.getSubcommand(false) ?? "",
   );
   await interaction.deferReply(
@@ -633,6 +646,15 @@ export const execute: SlashCommand["execute"] = async (
         return;
       case "sell":
         return await runSell(interaction, context);
+      case "sell-marked":
+        await interaction.editReply(
+          await previewSale({
+            source: MARKED_SOURCE,
+            userId: interaction.user.id,
+            serverId: context.serverId,
+          }),
+        );
+        return;
       case "trade":
         return await runTrade(interaction, context);
       case "grant":

@@ -21,6 +21,8 @@ import { rarityLabel } from "./ui/theme";
 import { getItems, handOverItem, spendItem, stillHoldsItem } from "./itemStore";
 import { itemBuybackPrice, itemTitle, pickRows } from "./itemMarket";
 import { itemByKey } from "./items";
+import { loadSaleContext } from "./bulkSell";
+import { singleSaleWarnings } from "./sellGuard";
 
 /**
  * `/finicard sell`: v1's `/sell-card`, for v2 cards.
@@ -51,7 +53,7 @@ type Goods = {
   sellToFini: () => Promise<void>;
   /** What happens to it when Fini buys it. */
   toFiniNote: string;
-  /** Something the seller may not mean to part with: a favourite, a boon that's on. */
+  /** Something the seller may not mean to part with: a favorite, a card in a deck, a boon that's on. */
   warning?: string;
 };
 
@@ -98,7 +100,11 @@ const findGoods = async (
     return `\`${typedCard}\` isn't one of your cards. Card ids are listed in \`/finicard collection\`.`;
   }
   const card = toBattleCard(copy);
-  const media = await renderCardMedia(card);
+  const [media, saleContext] = await Promise.all([
+    renderCardMedia(card),
+    loadSaleContext(sellerId, serverId),
+  ]);
+  const warnings = singleSaleWarnings(copy, saleContext);
   return {
     title: `**${card.name}** (${rarityLabel(card)}${card.foil ? ", foil" : ""})`,
     noun: "card",
@@ -111,7 +117,7 @@ const findGoods = async (
       handOver(copy, toUserId, `${toUsername}-${serverName}`),
     sellToFini: () => sellToFini(copy),
     toFiniNote: "The card is gone for good.",
-    ...(copy.favorite ? { warning: "It's one of your favourites." } : {}),
+    ...(warnings.length > 0 ? { warning: warnings.join(" ") } : {}),
   };
 };
 

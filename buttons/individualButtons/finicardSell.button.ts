@@ -8,6 +8,8 @@ import {
 } from "discord.js";
 import { getOwnedCard, toBattleCard } from "../../modules/finicards/cardStore";
 import { buybackPrice, sellToFini } from "../../modules/finicards/market";
+import { loadSaleContext } from "../../modules/finicards/bulkSell";
+import { singleSaleWarnings } from "../../modules/finicards/sellGuard";
 import { rarityLabel } from "../../modules/finicards/ui/theme";
 import { addCoin } from "../../modules/finicoin";
 import {
@@ -75,6 +77,18 @@ export const execute: ButtonHandler["execute"] = async (
       ]);
       const shown = interaction.message.components.slice(0, -1);
       await interaction.editReply({ components: [...shown, confirmRow] });
+      // Favorites, deck cards, rarities and last copies can still be sold one
+      // at a time, but not without saying so first.
+      const warnings = singleSaleWarnings(
+        owned,
+        await loadSaleContext(owned.user_id, owned.server_id),
+      );
+      if (warnings.length > 0) {
+        await interaction.followUp({
+          content: `Before you sell ${card.name}: ${warnings.join(" ")}`,
+          flags: [MessageFlags.Ephemeral],
+        });
+      }
       return;
     }
 

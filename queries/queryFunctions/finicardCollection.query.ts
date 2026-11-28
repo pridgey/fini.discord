@@ -18,6 +18,10 @@ import {
   ResultsBuilder,
 } from "../../types/QueryTypes";
 import { pb } from "../../utilities/pocketbase";
+import {
+  addFooter,
+  offersBulkSell,
+} from "../../modules/finicards/ui/bulkSellButton";
 
 /**
  * The finicards v2 collection, as a page of the shared pagination system.
@@ -148,8 +152,12 @@ const buildV2CardCollectionResult = async ({
     );
   }
 
-  container.addTextDisplayComponents((text) =>
-    text.setContent("-# Stats read power/wit/heart."),
+  addFooter(
+    container,
+    "-# Stats read power/wit/heart.",
+    offersBulkSell(items, userId, queryString)
+      ? { contextId, viewerId: userId }
+      : null,
   );
 
   return {
