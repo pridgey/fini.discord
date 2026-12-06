@@ -558,6 +558,37 @@ describe("judging a guess", () => {
     expect(verdict.checks.at(-1)?.outcome).toBe("locked");
   });
 
+  it("counts Tokyo's wards as Tokyo, however far the city's pin is", () => {
+    // OpenStreetMap answers "Tokyo, Japan" with the prefecture, 14.5 km from
+    // this spot in Suginami, which it files as a town of its own.
+    const japan = { countryCode: "JP", country: "Japan", provinceCode: "JP-13" };
+    const suginami = {
+      lat: 35.706168,
+      lon: 139.607789,
+      place: { ...japan, city: "Suginami" },
+    };
+    const tokyo = guess(
+      35.6768601,
+      139.7638947,
+      { ...japan, province: "Tokyo" },
+      "province",
+    );
+    expect(judgeGuess(tokyo, suginami).total).toBe(MAX_PAY);
+    const tokyoCity = guess(35.6768601, 139.7638947, {
+      ...japan,
+      city: "Tokyo",
+    });
+    expect(judgeGuess(tokyoCity, suginami).total).toBe(MAX_PAY);
+
+    // Hachioji is in Tokyo prefecture, but not one of the city's wards.
+    const hachioji = {
+      lat: 35.6664,
+      lon: 139.316,
+      place: { ...japan, city: "Hachioji" },
+    };
+    expect(judgeGuess(tokyo, hachioji).checks.at(-1)?.outcome).toBe("locked");
+  });
+
   it("pays more when a round has fewer photos", () => {
     expect([3, 4, 2, 1].map(photoMultiplier)).toEqual([1, 1, 1.5, 2]);
   });

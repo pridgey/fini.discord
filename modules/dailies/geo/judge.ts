@@ -62,6 +62,66 @@ const normalise = (name: string | undefined) =>
 const sameName = (a: string | undefined, b: string | undefined) =>
   !!a && !!b && normalise(a) === normalise(b);
 
+/**
+ * Cities whose wards OpenStreetMap files as towns of their own. A spot in
+ * Suginami is in Tokyo all the same - Tokyo's 23 special wards are the city
+ * proper - so naming the city names the town. Only the wards: Hachioji is in
+ * Tokyo prefecture, not the city, and naming "Tokyo" doesn't reach it.
+ */
+const CITY_WARDS: { countryCode: string; city: string; wards: string[] }[] = [
+  {
+    countryCode: "JP",
+    city: "Tokyo",
+    wards: [
+      "Adachi",
+      "Arakawa",
+      "Bunkyo",
+      "Chiyoda",
+      "Chuo",
+      "Edogawa",
+      "Itabashi",
+      "Katsushika",
+      "Kita",
+      "Koto",
+      "Meguro",
+      "Minato",
+      "Nakano",
+      "Nerima",
+      "Ota",
+      "Setagaya",
+      "Shibuya",
+      "Shinagawa",
+      "Shinjuku",
+      "Suginami",
+      "Sumida",
+      "Taito",
+      "Toshima",
+    ],
+  },
+];
+
+/** "Suginami City", "Suginami Ward" and "Suginami-ku" are all Suginami. */
+const wardName = (name: string | undefined) =>
+  normalise(name)?.replace(/(\s+(city|ward)|-ku)$/, "");
+
+/** Whether `town` is one of the wards of the city named `city`. */
+const isWardOf = (
+  town: string | undefined,
+  city: string | undefined,
+  countryCode: string | undefined,
+) => {
+  const ward = wardName(town);
+  return (
+    !!ward &&
+    CITY_WARDS.some(
+      (entry) =>
+        entry.countryCode === countryCode &&
+        sameName(entry.city, city) &&
+        entry.wards.some((name) => wardName(name) === ward),
+    )
+  );
+};
+
 const LEVELS: GuessLevel[] = ["country", "province", "city"];
 const named = (guess: GeocodedGuess, level: GuessLevel) =>
   LEVELS.indexOf(guess.level) >= LEVELS.indexOf(level);
@@ -165,12 +225,18 @@ export const judgeGuess = (
 
   // A city that is also a state: OpenStreetMap answers "Mexico City" with the
   // state, placed miles from the spot, but the name is the town's all the same.
+  // Tokyo is one too, and its wards are towns to OpenStreetMap: "Tokyo"
+  // names a spot in Suginami.
+  const wardOfGuess = (name: string | undefined) =>
+    isWardOf(answer.place.city, name, answer.place.countryCode);
   const namedTownAsProvince =
     guess.level === "province" &&
-    sameName(answer.place.city, guess.place.province);
+    (sameName(answer.place.city, guess.place.province) ||
+      wardOfGuess(guess.place.province));
   const sameTown =
     namedTownAsProvince ||
     sameName(answer.place.city, guess.place.city) ||
+    wardOfGuess(guess.place.city) ||
     km <= SAME_TOWN_KM;
   // Where the spot has no town of its own, the finest place it's in stands
   // for the town: Kuala Lumpur is a territory to OpenStreetMap, with no city
