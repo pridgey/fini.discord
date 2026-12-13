@@ -31,7 +31,13 @@ import {
 } from "./shared";
 import { buttonId as weaveButtonId } from "./weave/board";
 import { WEAVE_LIVE, ensureTodaysWeave } from "./weave/daily";
-import { MAX_FC, NO_PROGRESS, earned, finished } from "./weave/game";
+import {
+  MAX_FC,
+  NO_PROGRESS,
+  earned,
+  finished,
+  threadSolved,
+} from "./weave/game";
 import { renderWeaveBoard } from "./weave/render";
 import {
   getWeaveRound,
@@ -350,6 +356,94 @@ export const todayLines = (today: Games): string[] => {
   return games;
 };
 
+/** When a play was last saved, from Pocketbase's own field: a finished game's finish. */
+const savedAt = (record: object): number =>
+  Date.parse((record as { updated?: string }).updated ?? "") || 0;
+
+/**
+ * Today's latest wins, newest first: a Where in the World that paid, or a
+ * Weave, Reel or Gist solved. Rebuilt from the plays, so it survives a
+ * restart, and said the way the finish card said it.
+ */
+export const latestWins = (
+  today: Games,
+  count = 2,
+): { finish: Finish; at: number }[] => {
+  const wins: { finish: Finish; at: number }[] = [];
+  for (const guess of today.geo?.guesses ?? []) {
+    if (guess.total <= 0) continue;
+    wins.push({
+      at: savedAt(guess),
+      finish: {
+        game: "geo",
+        name: guess.username,
+        total: guess.total,
+        cityRight: reached(guess, "city"),
+      },
+    });
+  }
+  if (today.weave) {
+    const puzzle = puzzleOf(today.weave.round);
+    for (const play of today.weave.plays) {
+      const progress = progressOf(play);
+      if (!play.finished || !finished(puzzle, progress)) continue;
+      wins.push({
+        at: savedAt(play),
+        finish: {
+          game: "weave",
+          name: play.username,
+          guesses: progress.guesses,
+          fc: earned(puzzle, progress),
+          thread: threadSolved(puzzle, progress),
+        },
+      });
+    }
+  }
+  if (today.reel) {
+    const { round } = today.reel;
+    for (const play of today.reel.plays) {
+      const frame = solvedOn(round.movie_id, reelProgressOf(play));
+      if (!frame) continue;
+      wins.push({
+        at: savedAt(play),
+        finish: {
+          game: "reel",
+          name: play.username,
+          frame,
+          fc: reelEarned(round.movie_id, reelProgressOf(play)),
+        },
+      });
+    }
+  }
+  for (const play of today.gist?.plays ?? []) {
+    if (!play.solved) continue;
+    const progress = gistProgressOf(play);
+    wins.push({
+      at: savedAt(play),
+      finish: {
+        game: "gist",
+        name: play.username,
+        fc: gistEarned(progress),
+        letters: lettersCalled(progress),
+      },
+    });
+  }
+  return wins.sort((a, b) => b.at - a.at).slice(0, count);
+};
+
+/** The Today card's Latest section: the newest wins, each with how long ago. */
+export const latestSection = (today: Games): string | null => {
+  const wins = latestWins(today);
+  if (!wins.length) return null;
+  return [
+    "### 🏁 Latest",
+    ...wins.map(
+      ({ finish, at }) =>
+        `${finishText(finish)}${at ? ` <t:${Math.floor(at / 1000)}:R>` : ""}`,
+    ),
+  ].join("\n");
+};
+
 /** The file yesterday's image is attached as. */
 export const RECAP_IMAGE = "dailies-yesterday.png";
 const RECAP_ACCENT = 0x6b7280;
@@ -429,7 +523,13 @@ export const dailyPost = (
     .setAccentColor(TODAY_ACCENT)
     .addTextDisplayComponents((text) =>
       text.setContent(
-        `## 📅 Today's dailies\n${paragraphs(todayLines(today))}\n\n-# Each game opens privately, just for you. New games at ${POST_TIME}.`,
+        [
+          `## 📅 Today's dailies\n${paragraphs(todayLines(today))}`,
+          latestSection(today),
+          `-# Each game opens privately, just for you. New games at ${POST_TIME}.`,
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
       ),
     );
   if (buttons.length) {
@@ -978,9 +1078,19 @@ const FINISH_ACCENT = {
 } as const;
 
 /**
+ * Each server's finish card, so the next one can replace it. In memory: after
+ * a restart the one card already out stays, and the next finish starts afresh.
+ */
+const finishCards = new Map<string, { channelId: string; messageId: string }>();
+
+/**
  * A small card in the bot channel when someone finishes a game, with a link to
  * today's post so others can join in. Goes where today's post is, or to the bot
  * channel if there's no post yet.
+ *
+ * It rolls: the server's previous card is deleted once the new one is out, so
+ * the channel holds only the latest. Every win is kept in the post's Latest
+ * section and live lines instead.
  */
 export const announceFinish = async (
   cl: Client,
@@ -1027,10 +1137,29 @@ export const announceFinish = async (
       ),
     );
   }
-  await sendTo(cl, channelId, {
+  const sent = await sendTo(cl, channelId, {
     components: [card],
     flags: [MessageFlags.IsComponentsV2],
     allowedMentions: { parse: [] },
+  });
+  if (!sent) return;
+
+  const previous = finishCards.get(serverId);
+  finishCards.set(serverId, { channelId, messageId: sent.id });
+  if (previous) await deleteMessage(cl, previous);
+};
+
+/** Deletes one of the bot's own messages; a failure is logged and let go. */
+const deleteMessage = async (
+  cl: Client,
+  { channelId, messageId }: { channelId: string; messageId: string },
+): Promise<void> => {
+  const channel = await cl.channels.fetch(channelId).catch(() => null);
+  if (!channel?.isTextBased()) return;
+  await channel.messages.delete(messageId).catch((error: unknown) => {
+    // Already gone - someone deleted it by hand - is fine.
+    if ((error as { code?: number }).code !== 10008)
+      console.error(`Dailies: couldn't remove an old finish card`, error);
   });
 };
 

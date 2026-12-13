@@ -20,8 +20,11 @@ bot channel are skipped. It's two cards:
   **Fen** (12) · 6 playing", "Solved by **Aya** (frame 2) · 5 playing",
   "Solved by **Aya** (61 fc), **Fen** (44) · 3 playing" - which the bot keeps
   current by editing the post a few seconds after someone plays (plays close
-  together share one edit). A button for each game opens it
-  privately.
+  together share one edit). Under the games, a **🏁 Latest** section names
+  the day's two newest wins across every game, each with a relative time
+  (`latestWins`): a Where in the World that paid, or a Weave, Reel or Gist
+  solved. It's rebuilt from the plays and their `updated` time, so it
+  survives a restart. A button for each game opens it privately.
 
 The post is rebuilt from what's stored each time; an edit sends only the cards,
 so the image it was posted with stays. It's recorded on every game's round as
@@ -35,8 +38,12 @@ combined post from the next day. Reel and Gist both can be.
 
 **Finishing a game** - locking in a location guess, finding Weave's last
 word, naming Reel's film, or solving Gist - is also announced in a small card in the same channel, with a button
-linking back to the day's post (`announceFinish`). The game handlers report
-plays through `dailyPlayed`, which updates the live line and announces.
+linking back to the day's post (`announceFinish`). The card rolls: once a new
+one is out, the server's previous card is deleted, so the channel only ever
+holds the latest - the nudge to play stays, the pile of them doesn't. The cards
+are tracked in memory, so after a restart the one already out stays put and
+the next finish starts afresh. The game handlers report plays through
+`dailyPlayed`, which updates the live line and announces.
 
 `/daily <game>` opens a game for anyone who'd rather type, and `/daily
 repost` (the bot admin, or a server admin) sends today's post again at the bottom of the bot

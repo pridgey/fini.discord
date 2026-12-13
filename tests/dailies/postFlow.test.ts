@@ -101,6 +101,7 @@ const textOf = (payload: { content?: string; components?: unknown[] }) =>
 const fakeClient = () => {
   const sent: string[] = [];
   const edited: { id: string; content: string }[] = [];
+  const deleted: string[] = [];
   let next = 0;
   const channel = {
     isTextBased: () => true,
@@ -115,6 +116,7 @@ const fakeClient = () => {
         edit: async (payload: { components?: unknown[] }) =>
           void edited.push({ id, content: textOf(payload) }),
       }),
+      delete: async (id: string) => void deleted.push(id),
     },
   };
   const client = {
@@ -126,7 +128,7 @@ const fakeClient = () => {
     },
     channels: { fetch: async () => channel },
   } as unknown as Client;
-  return { client, sent, edited };
+  return { client, sent, edited, deleted };
 };
 
 describe("posting the daily", () => {
@@ -193,6 +195,27 @@ describe("posting the daily", () => {
     expect(announcement).toContain(
       "https://discord.com/channels/serverA/bots/msg1",
     );
+  });
+
+  it("keeps one finish card in the channel, replacing the last", async () => {
+    const { client, sent, deleted } = fakeClient();
+    await postDailies(client);
+    const finish = (name: string) =>
+      announceFinish(client, "serverB", {
+        game: "geo",
+        name,
+        total: 100,
+        cityRight: false,
+      });
+
+    await finish("aya");
+    const first = `msg${sent.length}`;
+    expect(deleted).not.toContain(first);
+
+    await finish("fen");
+    expect(sent.at(-1)).toContain("fen");
+    expect(deleted).toContain(first);
+    expect(deleted).not.toContain(`msg${sent.length}`);
   });
 
   it("puts Reel in the post, on the days it's there at noon", async () => {

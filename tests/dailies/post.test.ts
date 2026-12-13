@@ -8,6 +8,8 @@ import {
   RECAP_IMAGE,
   dailyPost,
   finishText,
+  latestSection,
+  latestWins,
   recapImage,
   recapLayout,
   recapLines,
@@ -505,5 +507,66 @@ describe("finishing a game", () => {
     expect(finishText({ game: "gist", name: "Bo", fc: 48, letters: 1 })).toBe(
       "💡 **Bo** got the gist of today's **Gist** after 1 letter and kept **48 fc**!",
     );
+  });
+});
+
+describe("the Latest section", () => {
+  /** A record saved at `minute` past noon, as Pocketbase stamps it. */
+  const at = <T extends object>(record: T, minute: number): T => ({
+    ...record,
+    updated: `2026-10-18 12:${String(minute).padStart(2, "0")}:00.000Z`,
+  });
+
+  it("names the two newest wins across every game, newest first", () => {
+    const today = {
+      geo: {
+        round: geoRound,
+        guesses: [at(guess("Aya", 214), 5), at(guess("Nil", 0), 50)],
+      },
+      weave: {
+        round: weaveRound,
+        plays: [
+          at(board("Fen", ALL_WORDS, 9, true), 20),
+          at(board("Half", [0, 1], 4), 55),
+        ],
+      },
+      gist: {
+        round: gistRound,
+        plays: [at(gistPlay("Bo", 2, 40, true), 30), at(gistPlay("Cy", 3, 0, false), 59)],
+      },
+    } as unknown as Parameters<typeof latestWins>[0];
+
+    // Bo's Gist at :30, then Fen's Weave at :20; Aya's :05 is a third. Nil
+    // came away empty, Half and Cy haven't finished: none of them is a win.
+    expect(latestWins(today).map(({ finish }) => finish.name)).toEqual([
+      "Bo",
+      "Fen",
+    ]);
+    const section = latestSection(today)!;
+    expect(section).toContain("### 🏁 Latest");
+    expect(section).toContain("**Bo** got the gist of today's **Gist**");
+    expect(section).toContain("**Fen** solved today's **Weave**");
+    expect(section).not.toContain("Aya");
+    // When, as a timestamp Discord keeps relative.
+    expect(section).toMatch(/<t:\d+:R>/);
+  });
+
+  it("is left out until someone wins", () => {
+    const today = { geo: { round: geoRound, guesses: [guess("Nil", 0)] }, weave: null };
+    expect(latestSection(today)).toBeNull();
+    expect(JSON.stringify(dailyPost({ geo: null, weave: null }, today).components.map((c) => c.toJSON()))).not.toContain("Latest");
+  });
+
+  it("goes in the Today card, under the games", () => {
+    const today = {
+      geo: { round: geoRound, guesses: [at(guess("Aya", 214), 5)] },
+      weave: null,
+    };
+    const text = JSON.stringify(
+      dailyPost({ geo: null, weave: null }, today).components.map((c) => c.toJSON()),
+    );
+    expect(text).toContain("Today's dailies");
+    expect(text.indexOf("Where in the world")).toBeLessThan(text.indexOf("Latest"));
+    expect(text).toContain("**Aya** played today's **Where in the World** and won **214 fc**");
   });
 });
