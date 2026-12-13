@@ -249,8 +249,10 @@ export const renderMap = async (
         Math.max(...points.map((p) => p.y))) /
       2,
   };
-  const left = centre.x - width / 2;
-  const top = centre.y - height / 2;
+  // Whole pixels, so the tiles chosen below always cover the crop taken from
+  // them: rounding only the crop could push it a pixel past the last tile.
+  const left = Math.round(centre.x - width / 2);
+  const top = Math.round(centre.y - height / 2);
 
   // The tiles under the view, laid on a canvas aligned to the tile grid and
   // then cut down to the view - sharp cannot place images off the canvas.
@@ -293,8 +295,8 @@ export const renderMap = async (
     .toBuffer();
 
   const view = sharp(grid).extract({
-    left: Math.round(left - firstX * TILE),
-    top: Math.round(top - firstY * TILE),
+    left: left - firstX * TILE,
+    top: top - firstY * TILE,
     width,
     height,
   });
