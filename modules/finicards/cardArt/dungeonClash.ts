@@ -17,6 +17,7 @@ import {
 } from "./battleBoard";
 import { EVENT_PURPLE, GOLD } from "./dungeonScene";
 import { escapeXml, truncateToWidth } from "./svgText";
+import { travelerPortrait } from "./traveler";
 
 /**
  * One dungeon fight as an image: the card played against the room's enemy,
@@ -66,6 +67,27 @@ export type DungeonClashInput = {
   playerSide: Side;
   /** Geld the win paid, shown when it's above 0. */
   geld?: number;
+  /** The traveler stepped in and won it: drawn on the player's card. */
+  traveler?: boolean;
+};
+
+/** The traveler's portrait, in the inner top corner of the player's card. */
+const TRAVELER = { width: 54, height: 72, inset: 8 };
+
+const travelerInset = (playerSide: Side): string => {
+  const { width, height, inset } = TRAVELER;
+  const x =
+    playerSide === "challenger"
+      ? PANEL.width - inset - width
+      : INNER - PANEL.width + inset;
+  const y = inset;
+  const label = y + height + 5;
+  return [
+    travelerPortrait(x, y, width, height, "clash-traveler"),
+    `<rect x="${x - 0.8}" y="${y - 0.8}" width="${width + 1.6}" height="${height + 1.6}" rx="5.5" fill="none" stroke="${GOLD}" stroke-width="1.6"></rect>`,
+    `<rect x="${x}" y="${label}" width="${width}" height="12" rx="6" fill="${GOLD}"></rect>`,
+    `<text x="${x + width / 2}" y="${label + 8.4}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="6" font-weight="800" letter-spacing="0.6" fill="#2a1f00">TRAVELER</text>`,
+  ].join("");
 };
 
 const header = (input: DungeonClashInput): string => {
@@ -92,7 +114,11 @@ const header = (input: DungeonClashInput): string => {
     // How it went, in the middle.
     `<text x="${cx}" y="25" text-anchor="middle" font-size="19" font-weight="800" letter-spacing="1.5" fill="${fill}">${label}</text>`,
     `<text x="${cx}" y="38" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="6.5" font-weight="700" letter-spacing="1.2" fill="${input.result === "won" && input.geld ? GOLD : "#ffffff"}" fill-opacity="${input.result === "won" && input.geld ? 0.95 : 0.5}">${
-      input.result === "won" && input.geld ? `+${input.geld} GELD` : note
+      input.result === "won" && input.geld
+        ? `+${input.geld} GELD`
+        : input.traveler
+          ? "THE TRAVELER TIPPED IT"
+          : note
     }</text>`,
   ].join("");
 };
@@ -171,6 +197,7 @@ export const renderDungeonClash = async (
       cardPanel(input.round, "challenger", challenger, ROW_HEIGHT, "clash", false),
       centreColumn(input.round, ROW_HEIGHT, null),
       cardPanel(input.round, "defender", defender, ROW_HEIGHT, "clash", false),
+      input.traveler ? travelerInset(input.playerSide) : "",
       `</g>`,
       breakdown(input, tableTop),
       `</g>`,

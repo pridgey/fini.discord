@@ -1174,6 +1174,8 @@ describe("finicards v2 dungeons", () => {
         },
       ]);
       expect(state.stats.cardWins).toEqual({ "Card a": 1 });
+      // By id too, for the MVP's art after a redraw.
+      expect(state.stats.cardIds).toEqual({ "Card a": "a" });
       expect(state.stats.geldEarned).toBe(10);
     });
 

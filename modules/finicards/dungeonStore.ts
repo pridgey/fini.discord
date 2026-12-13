@@ -17,6 +17,7 @@ import {
   drinkCoffee,
   enemyCard,
   leaveShop,
+  mvpOf,
   playEvent,
   playFight,
   previewCards,
@@ -117,6 +118,22 @@ export const loadHand = async (
     const card = byId.get(id);
     return card ? [{ card, index }] : [];
   });
+};
+
+/**
+ * The hand for a finished run's summary: the hand as it ended, plus the MVP's
+ * card when a redraw took it out of the hand, so its art can still be shown.
+ */
+export const loadSummaryHand = async (
+  run: V2DungeonRunRecord,
+  progress: DungeonState,
+): Promise<{ card: BattleCard; index: number }[]> => {
+  const hand = await loadHand(run);
+  const mvp = mvpOf(progress);
+  const id = mvp ? progress.stats.cardIds?.[mvp.name] : undefined;
+  if (!id || hand.some((entry) => entry.card.instanceId === id)) return hand;
+  const [card] = await loadLineupByIds([id]);
+  return card ? [...hand, { card, index: hand.length }] : hand;
 };
 
 /**

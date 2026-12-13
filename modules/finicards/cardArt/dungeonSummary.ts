@@ -1,5 +1,7 @@
 import sharp from "sharp";
-import type { DungeonState, PathNode, RoomTag } from "../dungeon";
+import { mvpOf, type DungeonState, type PathNode, type RoomTag } from "../dungeon";
+
+export { mvpOf };
 import { EVENT_PURPLE, GOLD, crown, n, swords, text } from "./dungeonScene";
 import type { BattleCard } from "../types";
 import { panelArt } from "./battleBoard";
@@ -106,16 +108,6 @@ export type DungeonSummaryInput = {
   coin: number;
   /** The hand, to find the MVP's card - and its art - by name. */
   hand?: BattleCard[];
-};
-
-/** The card that won the most fights, and how many. Null before any win. */
-export const mvpOf = (
-  progress: DungeonState,
-): { name: string; wins: number } | null => {
-  const [top] = Object.entries(progress.stats.cardWins).sort(
-    (a, b) => b[1] - a[1],
-  );
-  return top && top[1] > 0 ? { name: top[0], wins: top[1] } : null;
 };
 
 /** The MVP's card: its art, framed in gold, its name and wins over a fade. */

@@ -239,10 +239,14 @@ Master +3 type stat for 2 rooms. Two more are only met from room 20
 (`DUNGEON.premium.eventsFrom`), as a reward for getting there: the Hot Spring
 (+2 every stat, 3 rooms) and the Fallen Champion's Shrine (+1 type stat for the
 run). One is only met before room 15 (`DUNGEON.ally.until`): the Stranded
-Traveller, whose reward is an **ally** - at each later stalemate or loss there
-is a 35% chance (`DUNGEON.ally.chance`) another hand card bursts in and the
-fight is won, geld and all. It's spent when it fires and kept when it doesn't,
-and it rolls before a second wind or a ward.
+Traveler, whose reward is an **ally** - at each later stalemate or loss there
+is a 35% chance (`DUNGEON.ally.chance`) the traveler bursts in and the fight is
+won, geld and all. It's spent when it fires and kept when it doesn't, and it
+rolls before a second wind or a ward. The fight's image draws the traveler on
+the player's card. A **Traveler's Brooch** - a tier-3 dungeon boon that only
+drops from room 35, at a quarter of its tier-mates' weight - brings the
+traveler along for a whole run: the same roll at every stalemate or loss, at
+`DUNGEON.ally.brooch`, and never spent. A held ally rolls first.
 
 **Shops.** Three wares off a shelf of ten, priced in geld: +1 to a stat for the
 run, War Paint (+2 type stat, 3 rooms), Hex Doll (enemies -1, 3 rooms),

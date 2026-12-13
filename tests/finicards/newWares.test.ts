@@ -122,6 +122,40 @@ describe("starter boons", () => {
   });
 });
 
+describe("the traveler's brooch", () => {
+  const at = (roll: number) => ({ pool: POOL, hand: [weak], random: () => roll });
+  const brooched = (extra: Partial<DungeonState> = {}) =>
+    withDungeonBoon(run("normal", extra), "boon_travelers_brooch");
+
+  it("brings the traveler for the whole run, and says so", () => {
+    const state = brooched();
+    expect(state.brooch).toBe(true);
+    expect(state.recap?.lines[0]).toContain("Traveler's Brooch");
+  });
+
+  it("wins a lost fight when its chance comes up, and is never spent", () => {
+    const first = playFight(brooched({ wards: 1 }), weak, at(0.1));
+    expect(first.result).toBe("won");
+    expect(first.state.brooch).toBe(true);
+    expect(first.state.wards).toBe(1);
+    expect(first.state.recap?.traveler).toBe(true);
+    expect(first.state.recap?.lines.join(" ")).toContain("brooch");
+  });
+
+  it("lets the loss through when its chance doesn't come up", () => {
+    const outcome = playFight(brooched({ wards: 1 }), weak, at(0.9));
+    expect(outcome.result).toBe("warded");
+    expect(outcome.state.brooch).toBe(true);
+  });
+
+  it("waits behind an ally from the event, which is spent first", () => {
+    const outcome = playFight(brooched({ allies: 1 }), weak, at(0.1));
+    expect(outcome.result).toBe("won");
+    expect(outcome.state.allies).toBe(0);
+    expect(outcome.state.brooch).toBe(true);
+  });
+});
+
 describe("the ally", () => {
   const helper = card("h", "wit", [3, 9, 3]);
   const at = (roll: number) => ({ pool: POOL, hand: [weak, helper], random: () => roll });
@@ -132,7 +166,8 @@ describe("the ally", () => {
     expect(outcome.state.allies).toBe(0);
     expect(outcome.state.wards).toBe(1);
     expect(outcome.state.geld).toBe(10);
-    expect(outcome.state.recap?.lines.join(" ")).toContain("Card h");
+    expect(outcome.state.recap?.lines.join(" ")).toContain("traveler you rescued");
+    expect(outcome.state.recap?.traveler).toBe(true);
   });
 
   it("is kept when its chance doesn't come up, and the ward breaks as before", () => {
@@ -146,6 +181,7 @@ describe("the ally", () => {
     const outcome = playFight(run("normal", { allies: 1 }), strong, at(0.1));
     expect(outcome.result).toBe("won");
     expect(outcome.state.allies).toBe(1);
+    expect(outcome.state.recap?.traveler).toBeUndefined();
   });
 
   it("is given by an event", () => {

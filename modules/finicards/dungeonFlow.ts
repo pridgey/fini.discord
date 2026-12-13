@@ -12,7 +12,12 @@ import {
 import { payoutFor, type DungeonReward } from "./dungeon";
 import { FOIL_CHANCE, selectCard } from "./packs";
 import type { BattleCard } from "./types";
-import { loadHand, recordReward, stateOf } from "./dungeonStore";
+import {
+  loadHand,
+  loadSummaryHand,
+  recordReward,
+  stateOf,
+} from "./dungeonStore";
 import { grantItems } from "./itemStore";
 import { standInFor } from "./items";
 import {
@@ -148,7 +153,11 @@ export const buildRunMessage = async (
     state: run.state,
     entryFee: run.entry_fee,
     progress,
-    hand: run.state === "active" ? await loadHand(run) : [],
+    // A finished run still needs its hand: the summary shows the MVP's art.
+    hand:
+      run.state === "active"
+        ? await loadHand(run)
+        : await loadSummaryHand(run, progress),
     reward: (run.reward as DungeonReward | null) ?? null,
   });
 };

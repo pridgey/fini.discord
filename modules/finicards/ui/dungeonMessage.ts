@@ -175,6 +175,7 @@ const renderClash = async (
     tier: room.kind === "fight" ? room.tier : "normal",
     playerName: input.playerName,
     playerSide: PLAYER_SIDE,
+    traveler: input.progress.recap?.traveler,
   });
 };
 
@@ -393,6 +394,7 @@ const chargeLine = (progress: DungeonState): string | null => {
     ...((progress.allies ?? 0) > 0
       ? [`🤜 ${plural(progress.allies ?? 0, "ally", "allies")}`]
       : []),
+    ...(progress.brooch ? ["💠 traveler's brooch"] : []),
   ];
   return charges.length > 0 ? charges.join(" · ") : null;
 };

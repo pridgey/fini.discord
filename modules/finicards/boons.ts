@@ -104,6 +104,10 @@ export const withDungeonBoon = (
       next.coffee = (next.coffee ?? 0) + 2;
       line = "you start with two strong coffees.";
       break;
+    case "boon_travelers_brooch":
+      next.brooch = true;
+      line = "the traveler is with you this run, and may step in to win any stalemate or loss.";
+      break;
     case "boon_grindstone":
       next.buffs.push({
         name,

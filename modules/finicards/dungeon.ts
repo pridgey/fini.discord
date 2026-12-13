@@ -133,10 +133,12 @@ export type DungeonConfig = {
   premium: { from: number; full: number; chance: number; eventsFrom: number };
   /**
    * An ally, from an early event: at each stalemate or loss after it there is
-   * a `chance` that another hand card steps in and wins the fight. Spent when
-   * it fires, kept when it doesn't. Its event is only met before room `until`.
+   * a `chance` that the traveler the player rescued steps in and wins the
+   * fight. Spent when it fires, kept when it doesn't. Its event is only met
+   * before room `until`. A Traveler's Brooch (a rare dungeon boon) brings the
+   * traveler along for the whole run at `brooch`, and is never spent.
    */
-  ally: { chance: number; until: number };
+  ally: { chance: number; until: number; brooch: number };
 };
 
 /**
@@ -176,7 +178,7 @@ export const DUNGEON: DungeonConfig = {
     price: { 1: 15, 2: 25, 3: 40 },
   },
   premium: { from: 25, full: 45, chance: 0.3, eventsFrom: 20 },
-  ally: { chance: 0.35, until: 15 },
+  ally: { chance: 0.35, until: 15, brooch: 0.2 },
 };
 
 /** The chance, 0-1, that a shop at `depth` stocks a premium ware. */
@@ -310,7 +312,7 @@ export type Effect =
   | { kind: "echo" }
   /** Double or nothing: a coin flip, `win` geld or none. */
   | { kind: "gamble"; win: number }
-  /** An ally: a chance, at a later stalemate or loss, of a card stepping in to win it. */
+  /** An ally: a chance, at a later stalemate or loss, of the traveler stepping in to win it. */
   | { kind: "ally" };
 
 export const modsOf = (state: Pick<DungeonState, "buffs">): Mods => {
@@ -414,6 +416,21 @@ export type RunStats = {
   eventsPassed: number;
   /** Fights won per hand card, by card name. */
   cardWins: Record<string, number>;
+  /**
+   * The card id behind each name in `cardWins`, so the summary can find the
+   * MVP's art after a redraw has taken it out of the hand. Absent on older runs.
+   */
+  cardIds?: Record<string, string>;
+};
+
+/** The card that won the most fights, and how many. Null before any win. */
+export const mvpOf = (
+  progress: Pick<DungeonState, "stats">,
+): { name: string; wins: number } | null => {
+  const [top] = Object.entries(progress.stats.cardWins).sort(
+    (a, b) => b[1] - a[1],
+  );
+  return top && top[1] > 0 ? { name: top[0], wins: top[1] } : null;
 };
 
 /** What the last click did, for the top of the message. */
@@ -425,6 +442,8 @@ export type Recap = {
    * a loss into a stalemate. Absent on fights recorded before it was kept.
    */
   result?: FightResult;
+  /** The traveler stepped in and won the fight (an ally or the brooch). */
+  traveler?: boolean;
   lines: string[];
 };
 
@@ -479,6 +498,11 @@ export type DungeonState = {
   echoes?: number;
   /** Allies held. Each may turn a stalemate or a loss into a win (`ally`). */
   allies?: number;
+  /**
+   * The run started with a Traveler's Brooch: at every stalemate or loss the
+   * traveler may step in (`ally.brooch`), and the brooch is never spent.
+   */
+  brooch?: boolean;
   /**
    * Dungeon items found on this run, by catalogue key. Carried, not banked:
    * granted on a walk-out and lost on a fall. Absent on older runs.
@@ -1316,7 +1340,7 @@ const ENCOUNTERS: Encounter[] = [
   },
   /* Early in the dungeon only. */
   {
-    title: "The Stranded Traveller",
+    title: "The Stranded Traveler",
     text: "Someone is wedged under a fallen beam, waving sheepishly.",
     stat: "power",
     early: true,
@@ -1805,7 +1829,7 @@ export const describeEffect = (effect: Effect): string => {
     case "gamble":
       return `a coin flip for ${effect.win} geld`;
     case "ally":
-      return "an ally (a card may step in to win a later stalemate or loss)";
+      return "an ally (the traveler may step in to win a later stalemate or loss)";
   }
 };
 
@@ -1927,16 +1951,6 @@ export const previewRound = (
   return fightRound(state, state.room.enemy, leg, card, rules, config);
 };
 
-/** Who answers an ally's call: another hand card, or a stranger for a lone one. */
-const allyFor = (played: BattleCard, source: RoomSource): string => {
-  const others = (source.hand ?? []).filter(
-    (card) => card.instanceId !== played.instanceId,
-  );
-  return others.length > 0
-    ? pick(others, source.random ?? Math.random).name
-    : "The traveller you rescued";
-};
-
 /**
  * Plays `card` into the current fight.
  *
@@ -1977,19 +1991,25 @@ export const playFight = (
   let result: FightResult;
   const lines: string[] = [];
 
-  // An ally rolls at a stalemate or a loss, before anything else catches it.
-  // Rolled only while one is held, so other runs draw the dice they did.
-  const ally =
-    round.winner !== PLAYER_SIDE &&
-    (next.allies ?? 0) > 0 &&
-    (source.random ?? Math.random)() < config.ally.chance
-      ? allyFor(card, source)
-      : null;
-  if (ally) {
-    next.allies = (next.allies ?? 0) - 1;
-    lines.push(
-      `🤜 **${ally}** bursts in to help and tips the scales. The ally is spent.`,
-    );
+  // The traveler rolls at a stalemate or a loss, before anything else catches
+  // it: an ally held from the event first, spent when it fires, then a
+  // brooch's, which never is. Rolled only while one is held, so other runs
+  // draw the dice they did.
+  let ally = false;
+  if (round.winner !== PLAYER_SIDE) {
+    const random = source.random ?? Math.random;
+    if ((next.allies ?? 0) > 0 && random() < config.ally.chance) {
+      ally = true;
+      next.allies = (next.allies ?? 0) - 1;
+      lines.push(
+        "🤜 **The traveler you rescued** bursts in to help and tips the scales. The ally is spent.",
+      );
+    } else if (next.brooch && random() < config.ally.brooch) {
+      ally = true;
+      lines.push(
+        "💠 Your brooch glints and **the traveler** bursts in to help, tipping the scales.",
+      );
+    }
   }
 
   if (round.winner === PLAYER_SIDE || ally) {
@@ -2002,6 +2022,7 @@ export const playFight = (
     next.geld += geld;
     next.stats.geldEarned += geld;
     next.stats.cardWins[card.name] = (next.stats.cardWins[card.name] ?? 0) + 1;
+    next.stats.cardIds = { ...next.stats.cardIds, [card.name]: card.instanceId };
     next.fightsWon += 1;
     mark(next, "won");
     lines.push(
@@ -2060,7 +2081,12 @@ export const playFight = (
 
   if (echoed) lines.push(echoed);
   // A blank line sets the outcome apart from the clash above it.
-  next.recap = { round, result, lines: ["", ...lines] };
+  next.recap = {
+    round,
+    result,
+    ...(ally ? { traveler: true } : {}),
+    lines: ["", ...lines],
+  };
   return { state: next, round, result };
 };
 

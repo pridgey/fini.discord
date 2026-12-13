@@ -189,6 +189,28 @@ describe("the dungeon fight image", () => {
     }
   });
 
+  it("draws the traveler on the player's card when the traveler won it", async () => {
+    const { renderDungeonClash } = await import(
+      "../../modules/finicards/cardArt/dungeonClash"
+    );
+    const { travelerPortrait } = await import(
+      "../../modules/finicards/cardArt/traveler"
+    );
+    expect(travelerPortrait(0, 0, 54, 72)).toContain("<g transform");
+    for (const playerSide of ["challenger", "defender"] as const) {
+      const buffer = await renderDungeonClash({
+        round: fight(),
+        result: "won",
+        depth: 12,
+        tier: "normal",
+        playerName: "Aya",
+        playerSide,
+        traveler: true,
+      });
+      expect(buffer!.subarray(0, 4).toString("hex")).toBe("89504e47");
+    }
+  });
+
   it("names an Adapt card's bonus by the stat it swings with", async () => {
     const { centreColumn } = await import("../../modules/finicards/cardArt");
     const shipped = RULES.keywordsEnabled;

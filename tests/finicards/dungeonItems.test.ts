@@ -89,6 +89,24 @@ describe("rolling an item", () => {
     expect(itemByKey(rollItem(40, all, always(0)))?.kind).not.toBe("piece");
   });
 
+  it("never drops the Traveler's Brooch before room 35, and rarely after", () => {
+    let seed = 11;
+    const random = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const none = new Set<string>();
+    for (let i = 0; i < 5000; i++)
+      expect(rollItem(34, none, random)).not.toBe("boon_travelers_brooch");
+    const deep = Array.from({ length: 20000 }, () => rollItem(60, none, random));
+    const brooches = deep.filter((key) => key === "boon_travelers_brooch").length;
+    expect(brooches).toBeGreaterThan(0);
+    // A quarter of a tier-3 dungeon boon's share: well under 1% of drops.
+    expect(brooches / deep.length).toBeLessThan(0.01);
+  });
+
+  it("never gives the brooch as a stand-in", () => {
+    for (let i = 0; i < 50; i++)
+      expect(standInFor("exodia_head", always(i / 50))).not.toBe("boon_travelers_brooch");
+  });
+
   it("gives a stand-in boon of the same tier for a piece taken meanwhile", () => {
     const standIn = itemByKey(standInFor("exodia_head", always(0)));
     expect(standIn?.kind).not.toBe("piece");

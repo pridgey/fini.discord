@@ -60,6 +60,10 @@ export type ItemDefinition = {
    * ware's name (`wareNamed` in `dungeon.ts`).
    */
   ware?: string;
+  /** Drops only from this room on, however its tier rolls. */
+  minDepth?: number;
+  /** How likely it is beside the others of its kind and tier. 1 by default. */
+  weight?: number;
 };
 
 /** A dungeon boon that brings a shop ware into the run from the start. */
@@ -310,6 +314,18 @@ export const ITEMS: ItemDefinition[] = [
     blurb: "Every card gets +1 to its type stat for your whole next run.",
   },
   {
+    key: "boon_travelers_brooch",
+    name: "Traveler's Brooch",
+    kind: "dungeon_boon",
+    tier: 3,
+    emoji: "💠",
+    blurb:
+      "For your whole next run, the traveler may step in to win any stalemate or loss: a 1 in 5 chance every time.",
+    // The strongest dungeon boon: only from deep runs, and rare even there.
+    minDepth: 35,
+    weight: 0.25,
+  },
+  {
     key: "boon_loaded_dice",
     name: "Pair of Loaded Dice",
     kind: "dungeon_boon",
@@ -449,6 +465,19 @@ export const tierWeights = (depth: number): Record<ItemTier, number> => {
   return { 1: 100 - two - three, 2: two, 3: three };
 };
 
+/** One of `items`, by each one's `weight`. */
+const pickItem = (
+  items: ItemDefinition[],
+  random: () => number,
+): ItemDefinition => {
+  let roll =
+    random() * items.reduce((sum, item) => sum + (item.weight ?? 1), 0);
+  for (const item of items) {
+    if ((roll -= item.weight ?? 1) < 0) return item;
+  }
+  return items[items.length - 1];
+};
+
 const weighted = <T extends string | number>(
   weights: Record<T, number>,
   random: () => number,
@@ -474,26 +503,28 @@ export const rollItem = (
 ): string => {
   const kind = weighted(KIND_WEIGHTS, random);
   const rolled = Number(weighted(tierWeights(depth), random)) as ItemTier;
+  const deepEnough = (item: ItemDefinition) =>
+    depth >= (item.minDepth ?? 0);
   const open = (of: ItemKind, tier: ItemTier) =>
     ITEMS.filter(
       (item) =>
         item.kind === of &&
         item.tier === tier &&
+        deepEnough(item) &&
         !(item.kind === "piece" && blocked.has(item.key)),
     );
 
   for (let tier = rolled; tier >= 1; tier--) {
     const choices = open(kind, tier as ItemTier);
-    if (choices.length) return choices[Math.floor(random() * choices.length)].key;
+    if (choices.length) return pickItem(choices, random).key;
   }
   // Every piece is spoken for - or no item of the kind and tier - so any
   // other item of the rolled tier, or lower.
   for (let tier = rolled; tier >= 1; tier--) {
     const others = ITEMS.filter(
-      (item) => item.kind !== "piece" && item.tier === tier,
+      (item) => item.kind !== "piece" && item.tier === tier && deepEnough(item),
     );
-    if (others.length)
-      return others[Math.floor(random() * others.length)].key;
+    if (others.length) return pickItem(others, random).key;
   }
   return ITEMS.find((item) => item.kind !== "piece")!.key;
 };
@@ -501,8 +532,9 @@ export const rollItem = (
 /** A boon of the same tier as `key`, for a piece that was taken before it could be granted. */
 export const standInFor = (key: string, random: () => number): string => {
   const tier = itemByKey(key)?.tier ?? 1;
+  // Never a depth-gated item: those only come from a drop deep enough for them.
   const boons = ITEMS.filter(
-    (item) => item.kind !== "piece" && item.tier === tier,
+    (item) => item.kind !== "piece" && item.tier === tier && !item.minDepth,
   );
   return boons[Math.floor(random() * boons.length)].key;
 };
