@@ -302,8 +302,19 @@ fight keeps going rather than being given up; a bounty waits for an elite or a
 boss; an echo is spent on the next card played, fight or event. A fight's recap
 keeps its own result, since a second wind makes a lost round a stalemate.
 A loaded die is spent automatically on the first event roll that fails. A coffee
-is spent by the player: while they hold one, every resting card in hand gets a
-☕ Wake button, in any room and at the doors.
+is spent by the player: while they hold one, every resting card in hand can be
+woken from the run's **item dropdown** (`v2_duse`), in any room and at the
+doors. The dropdown holds everything spent by hand - coffees and, in a fight,
+tonics - so a full hand of resting cards doesn't add a row of buttons each.
+
+**Tonics** (`DUNGEON.tonics`). Every shop also stocks two tonics, on a rack
+under the wares: a random stat, +1, +2 or +3 (weighted 50 / 35 / 15), at 6, 10
+or 16 geld, inflated like any ware. They're carried for the run. In a fight the
+item dropdown readies one (`primeTonic`), and the next card played drinks it: +size
+to that stat for that clash, attack or defence. One a fight - a stalemate
+doesn't open a second - and a readied tonic can be put back. Stacking was
+simulated and dropped: a hoard spent on one boss tripled a strong deck's
+full-arts. One a fight adds one to five rooms for a careful player.
 
 **What a door shows** (`doorSight`). Fog (a one-room buff) hides the kind of
 room behind both doors - in the text, the buttons and the picture. A map (a

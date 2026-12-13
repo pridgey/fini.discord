@@ -855,7 +855,10 @@ describe("finicards v2 dungeons", () => {
         rooms: null,
       };
       for (let seed = 0; seed < 40; seed++) {
-        const offers = generateShop([owned], seeded(seed)).offers;
+        const shelf = generateShop([owned], seeded(seed)).offers;
+        // Tonics beside the wares: two of one kind may share a shelf.
+        const offers = shelf.filter((offer) => offer.effect.kind !== "tonic");
+        expect(shelf.length - offers.length).toBe(DUNGEON.tonics.offers);
         const names = offers.map((offer) => offer.name);
         // The regular shelf, and sometimes one special ware beside it.
         expect([DUNGEON.shopOffers, DUNGEON.shopOffers + 1]).toContain(
@@ -1886,7 +1889,7 @@ describe("finicards v2 dungeons", () => {
         expect(mapped).toContain("Card Lurker");
       });
 
-      it("offers a wake button for each resting card while coffee lasts", () => {
+      it("offers to wake each resting card from the item dropdown while coffee lasts", () => {
         const text = textOf(
           composeDungeonMessage(
             {
@@ -1899,8 +1902,9 @@ describe("finicards v2 dungeons", () => {
             { scene: null, hand: null },
           ),
         );
-        expect(text).toContain("v2_dungeon:run1:0:w1");
-        expect(text).not.toContain(":w0");
+        expect(text).toContain("v2_duse:run1:0");
+        expect(text).toContain('"value":"w1"');
+        expect(text).not.toContain('"value":"w0"');
         expect(text).toContain("1 coffee");
       });
     });

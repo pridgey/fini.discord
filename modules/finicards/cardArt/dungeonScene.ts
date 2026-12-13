@@ -258,6 +258,7 @@ const fightScene = (
 /* ------------------------------------------------------------------- shop -- */
 
 const effectColour = (effect: Effect): string => {
+  if (effect.kind === "tonic") return TYPE_PALETTES[effect.tonic.stat].bright;
   if (effect.kind !== "buff") return GOLD;
   const stat = TYPE_PRIORITY.find((type) => (effect.buff.mods[type] ?? 0) > 0);
   const single =
@@ -352,6 +353,9 @@ const effectIcon = (effect: Effect, x: number, y: number): string => {
       return `<circle cx="${x}" cy="${y}" r="4.5" fill="${colour}"></circle><circle cx="${x}" cy="${y}" r="8.5" fill="none" stroke="${colour}" stroke-width="1.6" stroke-opacity="0.75"></circle><circle cx="${x}" cy="${y}" r="12.5" fill="none" stroke="${colour}" stroke-width="1.2" stroke-opacity="0.4"></circle>`;
     case "gamble":
       return `${coin(x - 3, y + 2, 7)}<text x="${x + 6}" y="${y - 3}" font-size="9" font-weight="800" fill="${colour}">?</text>`;
+    case "tonic":
+      // A slim vial in its stat's colour, a cork in the top.
+      return `<path d="M${x - 2.5} ${y - 11} h5 v6 l4 5 v9 a3 3 0 0 1 -3 3 h-7 a3 3 0 0 1 -3 -3 v-9 l4 -5 z" fill="#ffffff" fill-opacity="0.14" stroke="#ffffff" stroke-opacity="0.5" stroke-width="0.8"></path><path d="M${x - 5.6} ${y} h11.2 v8.6 a2.4 2.4 0 0 1 -2.4 2.4 h-6.4 a2.4 2.4 0 0 1 -2.4 -2.4 z" fill="${colour}"></path><rect x="${x - 3}" y="${y - 13.5}" width="6" height="3" rx="1" fill="#8a6a45"></rect>`;
     case "item":
       // A drawstring pouch, in the colour of something rare.
       return `<path d="M${x - 5} ${y - 9} q5 3 10 0 l-2 4 c7 2 10 7 9 12 a4 4 0 0 1 -4 4 h-16 a4 4 0 0 1 -4 -4 c-1 -5 2 -10 9 -12 z" fill="${EVENT_PURPLE}"></path><path d="M${x - 4} ${y - 5} q4 2 8 0" fill="none" stroke="#2a1840" stroke-width="1.4" stroke-linecap="round"></path><circle cx="${x}" cy="${y + 5}" r="2.2" fill="#ffffff" fill-opacity="0.7"></circle>`;
@@ -359,18 +363,26 @@ const effectIcon = (effect: Effect, x: number, y: number): string => {
 };
 
 const shopScene = (room: ShopRoom, depth: number): string => {
+  /* Tonics sit on a rack under the wares rather than taking a tile each. Each
+     keeps its place in the shelf's numbering, which the buttons use. */
+  const numbered = room.offers.map((offer, index) => ({ offer, index }));
+  const wares = numbered.filter(({ offer }) => offer.effect.kind !== "tonic");
+  const tonics = numbered.filter(({ offer }) => offer.effect.kind === "tonic");
   /* A fourth ware - a shop's occasional hand-redraw - narrows every tile, and
      the name moves under the icon to keep its width. A fifth - a dungeon item
      on the shelf as well - narrows them again. */
-  const compact = room.offers.length > 3;
+  const compact = wares.length > 3;
   const TILE =
-    room.offers.length > 4
+    wares.length > 4
       ? { width: 70, height: 98, y: 56, gap: 4 }
       : compact
         ? { width: 86, height: 98, y: 56, gap: 6 }
         : { width: 112, height: 98, y: 56, gap: 8 };
-  const total =
-    room.offers.length * TILE.width + (room.offers.length - 1) * TILE.gap;
+  const total = wares.length * TILE.width + (wares.length - 1) * TILE.gap;
+  const RACK = { y: 159, height: 18, width: 104, gap: 8 };
+  const rackLeft =
+    (SCENE.width - tonics.length * RACK.width - (tonics.length - 1) * RACK.gap) /
+    2;
   const left = (SCENE.width - total) / 2;
   const stripe = 20;
 
@@ -395,8 +407,8 @@ const shopScene = (room: ShopRoom, depth: number): string => {
       fill: GOLD,
       anchor: "middle",
     }),
-    ...room.offers.map((offer, index) => {
-      const x = left + index * (TILE.width + TILE.gap);
+    ...wares.map(({ offer, index }, slot) => {
+      const x = left + slot * (TILE.width + TILE.gap);
       const centre = x + TILE.width / 2;
       const name = compact
         ? wrapToWidth(offer.name, TILE.width - 14, 2, {
@@ -457,6 +469,38 @@ const shopScene = (room: ShopRoom, depth: number): string => {
         offer.sold
           ? `<g transform="rotate(-12 ${n(centre)} ${TILE.y + TILE.height / 2})">${text(centre, TILE.y + TILE.height / 2 + 6, "SOLD", { size: 20, weight: 800, spacing: 3, fill: "#ff7b6b", anchor: "middle", opacity: 0.9 })}</g>`
           : "",
+      ].join("");
+    }),
+    ...tonics.map(({ offer, index }, slot) => {
+      const x = rackLeft + slot * (RACK.width + RACK.gap);
+      const mid = RACK.y + RACK.height / 2;
+      const colour = effectColour(offer.effect);
+      return [
+        `<g opacity="${offer.sold ? 0.32 : 1}">`,
+        `<rect x="${n(x)}" y="${RACK.y}" width="${RACK.width}" height="${RACK.height}" rx="${RACK.height / 2}" fill="#0b0c16" fill-opacity="0.78" stroke="${colour}" stroke-opacity="0.55"></rect>`,
+        text(x + 9, mid + 2.6, String(index + 1), {
+          size: 7,
+          weight: 700,
+          mono: true,
+          opacity: 0.55,
+        }),
+        `<g transform="translate(${n(x + 22)} ${n(mid)}) scale(0.62)">${effectIcon(offer.effect, 0, 0)}</g>`,
+        text(x + 31, mid + 2.6, offer.name.replace(/ Tonic$/, "").toUpperCase(), {
+          size: 6.6,
+          weight: 800,
+          spacing: 0.5,
+          mono: true,
+          fill: colour,
+        }),
+        text(x + RACK.width - 8, mid + 2.6, offer.sold ? "SOLD" : `${offer.price} G`, {
+          size: 6.6,
+          weight: 800,
+          spacing: 0.5,
+          mono: true,
+          fill: offer.sold ? "#ff7b6b" : GOLD,
+          anchor: "end",
+        }),
+        `</g>`,
       ].join("");
     }),
     finish(),

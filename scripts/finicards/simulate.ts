@@ -34,6 +34,7 @@ import { buildDeckCards } from "../../modules/finicards/decks";
 import { HAND_SIZE, dealHand } from "../../modules/finicards/draw";
 import {
   DUNGEON,
+  PLAYER_SIDE,
   buyOffer,
   chooseDoor,
   createRun,
@@ -43,7 +44,9 @@ import {
   payoutFor,
   playEvent,
   playFight,
+  primeTonic,
   redealHand,
+  tonicStock,
   skipEvent,
   type DungeonState,
   type Room,
@@ -503,6 +506,19 @@ const gradeDungeon = () => {
   const ready = (state: DungeonState, hand: BattleCard[], at = state.depth) =>
     hand.filter((card) => (state.readyAt[card.instanceId] ?? 0) <= at);
 
+  /* Won on the clash itself. A preview that counted an ally's or a brooch's
+     roll would let the bot reroll the traveler once per card it looked at. */
+  const clean = (outcome: ReturnType<typeof playFight>) =>
+    outcome.round.winner === PLAYER_SIDE;
+
+  /** Each held tonic kind readied, smallest first: what a bot can try. */
+  const readied = (state: DungeonState): DungeonState[] =>
+    state.tonicRoom === state.depth
+      ? []
+      : tonicStock(state)
+          .sort((a, b) => a.tonic.size - b.tonic.size)
+          .map(({ tonic }) => primeTonic(state, tonic));
+
   /** Whether any card that will be ready can win the fight behind a door. */
   const winnable = (
     state: DungeonState,
@@ -512,7 +528,11 @@ const gradeDungeon = () => {
   ): boolean => {
     const entered = chooseDoor(state, door);
     return ready(entered, hand).some(
-      (card) => playFight(entered, card, source, rules).result === "won",
+      (card) =>
+        clean(playFight(entered, card, source, rules)) ||
+        readied(entered).some((primed) =>
+          clean(playFight(primed, card, source, rules)),
+        ),
     );
   };
 
@@ -629,15 +649,20 @@ const gradeDungeon = () => {
       if (cards.length === 0) break;
 
       if (policy === "careful") {
-        // The cheapest card that wins, so the strong ones are still in hand.
-        const wins = cards
-          .map((card) => ({
-            card,
-            outcome: playFight(state, card, source, rules),
-          }))
-          .filter(({ outcome }) => outcome.result === "won")
-          .sort((a, b) => typeStat(a.card) - typeStat(b.card));
-        if (wins.length === 0) break;
+        // The cheapest card that wins, so the strong ones are still in hand;
+        // failing that, the smallest tonic that makes one win.
+        const winsFrom = (from: DungeonState) =>
+          cards
+            .map((card) => ({
+              card,
+              outcome: playFight(from, card, source, rules),
+            }))
+            .filter(({ outcome }) => clean(outcome))
+            .sort((a, b) => typeStat(a.card) - typeStat(b.card));
+        const wins = [state, ...readied(state)]
+          .map(winsFrom)
+          .find((found) => found.length > 0);
+        if (!wins) break;
         state = wins[0].outcome.state;
         continue;
       }
@@ -646,9 +671,15 @@ const gradeDungeon = () => {
       const looks = (card: BattleCard) =>
         typeStat(card) * (TYPE_BEATS[card.type] === enemy.type ? 1.5 : 1) -
         enemy.stats[card.type];
+      const choice = [...cards].sort((a, b) => looks(b) - looks(a))[0];
+      // On an elite or a boss, the biggest tonic of the card's own type.
+      const tonic =
+        room.tier !== "normal" && state.tonicRoom !== state.depth
+          ? tonicStock(state).find(({ tonic }) => tonic.stat === choice.type)
+          : undefined;
       const outcome = playFight(
-        state,
-        [...cards].sort((a, b) => looks(b) - looks(a))[0],
+        tonic ? primeTonic(state, tonic.tonic) : state,
+        choice,
         source,
         rules,
       );

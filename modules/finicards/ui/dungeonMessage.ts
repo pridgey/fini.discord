@@ -5,9 +5,11 @@ import {
   ButtonStyle,
   ContainerBuilder,
   MessageFlags,
+  StringSelectMenuBuilder,
   type MediaGalleryItemBuilder,
 } from "discord.js";
 import type { V2DungeonRunState } from "../../../types/PocketbaseTablesV2";
+import type { DungeonAction } from "../dungeonStore";
 import {
   DUNGEON_CLASH_FILE,
   DUNGEON_SCENE_FILE,
@@ -33,6 +35,9 @@ import {
   modsOf,
   nextLeg,
   nextSlot,
+  sameTonic,
+  tonicName,
+  tonicStock,
   weakenedEnemy,
   type DungeonReward,
   type FightResult,
@@ -40,6 +45,7 @@ import {
   type DungeonState,
   type Mods,
   type Room,
+  type Tonic,
 } from "../dungeon";
 import { cardLabel } from "../lineupPicker";
 import { itemByKey } from "../items";
@@ -59,6 +65,40 @@ import {
   cardLine,
   keywordLegend,
 } from "./theme";
+
+/**
+ * The run's item dropdown: every consumable the player spends by hand, in
+ * one place - a coffee for each resting card, and in a fight the tonics.
+ * `v2_duse:<run>:<step>`.
+ */
+export const DUNGEON_USE = "v2_duse";
+
+/** A dropdown value: "w3" wakes hand card 3, "t:power:2" readies a tonic, "t:none" puts it back. */
+const useValue = (
+  choice: { wake: number } | { tonic: Tonic | null },
+): string =>
+  "wake" in choice
+    ? `w${choice.wake}`
+    : choice.tonic
+      ? `t:${choice.tonic.stat}:${choice.tonic.size}`
+      : "t:none";
+
+/** Reads a dropdown value back as a click, or null if it doesn't parse. */
+export const parseUseChoice = (raw: string): DungeonAction | null => {
+  if (/^w\d+$/.test(raw)) {
+    return { kind: "wake", handIndex: Number.parseInt(raw.slice(1), 10) };
+  }
+  const [kind, stat, size] = raw.split(":");
+  if (kind !== "t") return null;
+  if (stat === "none" && size === undefined) return { kind: "tonic", tonic: null };
+  const parsed = Number(size);
+  if (!["power", "wit", "heart"].includes(stat)) return null;
+  if (parsed !== 1 && parsed !== 2 && parsed !== 3) return null;
+  return {
+    kind: "tonic",
+    tonic: { stat: stat as Tonic["stat"], size: parsed },
+  };
+};
 
 /**
  * A dungeon run, as one message that is edited in place on every click.
@@ -395,6 +435,9 @@ const chargeLine = (progress: DungeonState): string | null => {
       ? [`🤜 ${plural(progress.allies ?? 0, "ally", "allies")}`]
       : []),
     ...(progress.brooch ? ["💠 traveler's brooch"] : []),
+    ...((progress.tonics?.length ?? 0) > 0
+      ? [`🧪 ${plural(progress.tonics?.length ?? 0, "tonic")}`]
+      : []),
   ];
   return charges.length > 0 ? charges.join(" · ") : null;
 };
@@ -852,20 +895,63 @@ export const composeDungeonMessage = (
     );
   }
 
-  /* A coffee can be drunk in any room, on any card that is resting. */
-  if ((progress.coffee ?? 0) > 0) {
-    buttonRows(
-      handBlock,
-      hand
-        .filter((entry) => entry.cooldown > 0)
-        .map((entry) =>
-          new ButtonBuilder()
-            .setCustomId(id(`w${entry.index}`))
-            .setLabel(`Wake ${entry.card.name}`.slice(0, 80))
-            .setEmoji("☕")
-            .setStyle(ButtonStyle.Success)
-            .setDisabled(off(`w${entry.index}`)),
-        ),
+  /* Items used by hand, in one dropdown rather than a button each: a coffee
+     wakes any resting card, in any room and at the doors; in a fight a tonic
+     can be readied for the next card played, one a fight. Not in the
+     tutorial, whose controls are scripted. */
+  const stock = tonicStock(progress);
+  const inFight = playing && room.kind === "fight" && stock.length > 0;
+  const drunk = progress.tonicRoom === depth;
+  const primed = progress.primed;
+  const wakes =
+    (progress.coffee ?? 0) > 0 ? hand.filter((entry) => entry.cooldown > 0) : [];
+  const uses = [
+    ...wakes.map((entry) => ({
+      label: `Wake ${entry.card.name}`.slice(0, 100),
+      description: "Drink a strong coffee: this card is ready now",
+      value: useValue({ wake: entry.index }),
+      emoji: "☕",
+    })),
+    ...(inFight && !drunk
+      ? [
+          ...stock.map(({ tonic, count }) => ({
+            label: `Ready a ${tonicName(tonic)}${count > 1 ? ` (×${count})` : ""}`,
+            description: "The next card you play drinks it, for this fight",
+            value: useValue({ tonic }),
+            emoji: TYPE_EMOJI[tonic.stat],
+            default: !!primed && sameTonic(primed, tonic),
+          })),
+          ...(primed
+            ? [
+                {
+                  label: `Put the ${tonicName(primed)} back`,
+                  description: "Play your next card without it",
+                  value: useValue({ tonic: null }),
+                  emoji: "↩️",
+                },
+              ]
+            : []),
+        ]
+      : []),
+  ];
+
+  if (inFight && (drunk || primed)) {
+    handBlock.addTextDisplayComponents((text) =>
+      text.setContent(
+        drunk
+          ? "-# 🧪 You've had your tonic for this fight: one a fight."
+          : `🧪 **${tonicName(primed!)}** is readied: the next card you play drinks it.`,
+      ),
+    );
+  }
+  if (uses.length > 0 && !input.controls) {
+    handBlock.addActionRowComponents(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`${DUNGEON_USE}:${runId}:${progress.step}`)
+          .setPlaceholder("Use an item…")
+          .addOptions(uses.slice(0, 25)),
+      ),
     );
   }
 

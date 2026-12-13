@@ -139,6 +139,18 @@ export type DungeonConfig = {
    * traveler along for the whole run at `brooch`, and is never spent.
    */
   ally: { chance: number; until: number; brooch: number };
+  /**
+   * Tonics: `offers` on every shop's shelf, each of a random stat and a size
+   * rolled by `weights`, at `price` by size (inflated like any ware). Carried
+   * for the run, and one may be drunk per fight: +size to that stat on the
+   * card played. Tuned with a tonic sweep of `simulate.ts`'s dungeon bot: one
+   * a fight adds a few rooms; letting them stack let a hoard buy bosses.
+   */
+  tonics: {
+    offers: number;
+    price: Record<TonicSize, number>;
+    weights: Record<TonicSize, number>;
+  };
 };
 
 /**
@@ -179,6 +191,11 @@ export const DUNGEON: DungeonConfig = {
   },
   premium: { from: 25, full: 45, chance: 0.3, eventsFrom: 20 },
   ally: { chance: 0.35, until: 15, brooch: 0.2 },
+  tonics: {
+    offers: 2,
+    price: { 1: 6, 2: 10, 3: 16 },
+    weights: { 1: 50, 2: 35, 3: 15 },
+  },
 };
 
 /** The chance, 0-1, that a shop at `depth` stocks a premium ware. */
@@ -218,6 +235,56 @@ const refuse = (message: string): never => {
 
 const pick = <T>(items: T[], random: Random): T =>
   items[Math.min(items.length - 1, Math.floor(random() * items.length))];
+
+/* -------------------------------------------------------------------------- */
+/* Tonics                                                                     */
+/* -------------------------------------------------------------------------- */
+
+export type TonicSize = 1 | 2 | 3;
+/** A one-fight stat boost, bought and carried for the run. */
+export type Tonic = { stat: CardType; size: TonicSize };
+
+const STAT_NAME: Record<CardType, string> = {
+  power: "Power",
+  wit: "Wit",
+  heart: "Heart",
+};
+
+/** "+2 Power Tonic". */
+export const tonicName = (tonic: Tonic): string =>
+  `+${tonic.size} ${STAT_NAME[tonic.stat]} Tonic`;
+
+export const sameTonic = (a: Tonic, b: Tonic): boolean =>
+  a.stat === b.stat && a.size === b.size;
+
+/** A card with a tonic drunk: its stat raised for this fight only. */
+export const withTonic = (card: BattleCard, tonic?: Tonic | null): BattleCard =>
+  tonic
+    ? {
+        ...card,
+        stats: { ...card.stats, [tonic.stat]: card.stats[tonic.stat] + tonic.size },
+      }
+    : card;
+
+/**
+ * The tonics held, one entry per kind with how many: strongest first, then
+ * Power, Wit, Heart.
+ */
+export const tonicStock = (
+  state: Pick<DungeonState, "tonics">,
+): { tonic: Tonic; count: number }[] => {
+  const stock: { tonic: Tonic; count: number }[] = [];
+  for (const tonic of state.tonics ?? []) {
+    const entry = stock.find((each) => sameTonic(each.tonic, tonic));
+    if (entry) entry.count += 1;
+    else stock.push({ tonic, count: 1 });
+  }
+  return stock.sort(
+    (a, b) =>
+      b.tonic.size - a.tonic.size ||
+      TYPE_PRIORITY.indexOf(a.tonic.stat) - TYPE_PRIORITY.indexOf(b.tonic.stat),
+  );
+};
 
 /* -------------------------------------------------------------------------- */
 /* Buffs                                                                      */
@@ -313,7 +380,9 @@ export type Effect =
   /** Double or nothing: a coin flip, `win` geld or none. */
   | { kind: "gamble"; win: number }
   /** An ally: a chance, at a later stalemate or loss, of the traveler stepping in to win it. */
-  | { kind: "ally" };
+  | { kind: "ally" }
+  /** A tonic, carried for the run and drunk in a fight of the player's choosing. */
+  | { kind: "tonic"; tonic: Tonic };
 
 export const modsOf = (state: Pick<DungeonState, "buffs">): Mods => {
   const total = { ...NO_MODS };
@@ -503,6 +572,12 @@ export type DungeonState = {
    * traveler may step in (`ally.brooch`), and the brooch is never spent.
    */
   brooch?: boolean;
+  /** Tonics carried. One may be drunk per fight (`primeTonic`). */
+  tonics?: Tonic[];
+  /** The tonic the next card played into this fight drinks. */
+  primed?: Tonic;
+  /** The room a tonic was last drunk in: one a fight, stalemates and all. */
+  tonicRoom?: number;
   /**
    * Dungeon items found on this run, by catalogue key. Carried, not banked:
    * granted on a walk-out and lost on a fall. Absent on older runs.
@@ -1069,6 +1144,18 @@ const priced = (ware: Omit<Ware, "unique">, price: number): ShopOffer => ({
   sold: false,
 });
 
+const rollSize = (
+  weights: Record<TonicSize, number>,
+  random: Random,
+): TonicSize => {
+  const sizes: TonicSize[] = [1, 2, 3];
+  let roll = random() * sizes.reduce((sum, size) => sum + weights[size], 0);
+  for (const size of sizes) {
+    if ((roll -= weights[size]) < 0) return size;
+  }
+  return 1;
+};
+
 export const generateShop = (
   owned: Buff[],
   random: Random = Math.random,
@@ -1104,6 +1191,21 @@ export const generateShop = (
       const { unique: _unique, ...ware } = pick(corner, random);
       offers.push(priced(ware, shopPrice(ware.price, depth, config)));
     }
+  }
+
+  // Tonics last, beside the wares rather than in place of any.
+  for (let index = 0; index < config.tonics.offers; index++) {
+    const tonic: Tonic = {
+      stat: pick(TYPE_PRIORITY, random),
+      size: rollSize(config.tonics.weights, random),
+    };
+    offers.push({
+      name: tonicName(tonic),
+      blurb: `+${tonic.size} ${STAT_NAME[tonic.stat]} on the card you play, for one fight of your choosing`,
+      price: shopPrice(config.tonics.price[tonic.size], depth, config),
+      effect: { kind: "tonic", tonic },
+      sold: false,
+    });
   }
 
   return { kind: "shop", offers };
@@ -1765,6 +1867,9 @@ export const applyEffect = (
     case "ally":
       state.allies = (state.allies ?? 0) + 1;
       return [];
+    case "tonic":
+      state.tonics = [...(state.tonics ?? []), effect.tonic];
+      return [];
     case "gamble": {
       const random = source.random ?? Math.random;
       if (random() < 0.5) {
@@ -1830,6 +1935,8 @@ export const describeEffect = (effect: Effect): string => {
       return `a coin flip for ${effect.win} geld`;
     case "ally":
       return "an ally (the traveler may step in to win a later stalemate or loss)";
+    case "tonic":
+      return `a ${tonicName(effect.tonic)} (drink it in any one fight)`;
   }
 };
 
@@ -1913,7 +2020,7 @@ const fightRound = (
   config: DungeonConfig,
 ): RoundResult => {
   const mods = modsOf(state);
-  const player = buffedCard(card, mods);
+  const player = buffedCard(withTonic(card, state.primed), mods);
   const enemy = weakenedEnemy(printedEnemy, mods);
   const { rounds, states } = leg;
   return resolveRound({
@@ -1990,6 +2097,20 @@ export const playFight = (
 
   let result: FightResult;
   const lines: string[] = [];
+
+  // A readied tonic is drunk by this card, and spent whatever comes of it.
+  if (next.primed) {
+    const primed = next.primed;
+    const held = [...(next.tonics ?? [])];
+    held.splice(
+      held.findIndex((tonic) => sameTonic(tonic, primed)),
+      1,
+    );
+    next.tonics = held;
+    next.tonicRoom = next.depth;
+    delete next.primed;
+    lines.push(`🧪 **${card.name}** drinks a **${tonicName(primed)}**.`);
+  }
 
   // The traveler rolls at a stalemate or a loss, before anything else catches
   // it: an ally held from the event first, spent when it fires, then a
@@ -2179,6 +2300,42 @@ export const drinkCoffee = (
   delete next.readyAt[card.instanceId];
   next.recap = {
     lines: [`☕ **${card.name}** drinks a strong coffee and is wide awake.`],
+  };
+  return next;
+};
+
+/**
+ * Readies a tonic for the next card played into this fight, or with null puts
+ * a readied one back. One tonic a fight: after one is drunk, the room is done
+ * with them, stalemates and all.
+ */
+export const primeTonic = (
+  state: DungeonState,
+  tonic: Tonic | null,
+): DungeonState => {
+  if (state.phase !== "room" || state.room.kind !== "fight")
+    refuse("Tonics are drunk in a fight.");
+  const next = structuredClone(state);
+  next.step += 1;
+
+  if (!tonic) {
+    if (!next.primed) refuse("No tonic is readied.");
+    next.recap = {
+      lines: [`🧪 You put the **${tonicName(next.primed!)}** back.`],
+    };
+    delete next.primed;
+    return next;
+  }
+  if (next.tonicRoom === next.depth)
+    refuse("You've had your tonic for this fight: one a fight.");
+  if (!(next.tonics ?? []).some((held) => sameTonic(held, tonic)))
+    refuse(`You don't have a ${tonicName(tonic)}.`);
+
+  next.primed = tonic;
+  next.recap = {
+    lines: [
+      `🧪 **${tonicName(tonic)}** readied: the next card you play into this fight drinks it.`,
+    ],
   };
   return next;
 };

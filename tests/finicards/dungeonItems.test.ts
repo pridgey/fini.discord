@@ -170,6 +170,54 @@ describe("the run message", () => {
     expect(text).toContain("an item");
   });
 
+  it("offers a tonic dropdown in a fight, within Discord's component limit", () => {
+    const hand = ["a", "b", "c", "d", "e", "f"].map((id, index) => ({
+      card: { ...strong, instanceId: id, name: `Card ${id}` },
+      index,
+    }));
+    const tonics = (["power", "wit", "heart"] as const).flatMap((stat) =>
+      ([1, 2, 3] as const).map((size) => ({ stat, size })),
+    );
+    // The busiest a fight gets: half the hand resting with coffee to wake
+    // them, and every kind of tonic.
+    const progress = {
+      ...bossRun(30),
+      tonics,
+      coffee: 2,
+      readyAt: { d: 40, e: 40, f: 40 },
+    };
+    const message = composeDungeonMessage(
+      { ...base, hand, state: "active", progress },
+      { scene: null, hand: null },
+    );
+    const json = message.components.map((c) => c.toJSON());
+    const count = (node: unknown): number =>
+      Array.isArray(node)
+        ? node.reduce((sum, each) => sum + count(each), 0)
+        : node && typeof node === "object"
+          ? ("type" in node ? 1 : 0) +
+            Object.values(node).reduce((sum: number, each) => sum + count(each), 0)
+          : 0;
+    expect(count(json)).toBeLessThanOrEqual(40);
+    const all = JSON.stringify(json);
+    // One dropdown for both: the coffees' wakes and the tonics.
+    expect(all.match(/v2_duse:run1:/g)).toHaveLength(1);
+    expect(all).toContain("Wake Card d");
+    expect(all).toContain("+3 Power Tonic");
+    expect(all).not.toContain(":w3");
+
+    // Once one is drunk, the dropdown goes for the rest of the fight.
+    const drunk = composeDungeonMessage(
+      { ...base, hand, state: "active", progress: { ...progress, tonicRoom: progress.depth } },
+      { scene: null, hand: null },
+    );
+    // ...though the coffee is still there to wake a card.
+    expect(textOf(drunk)).not.toContain("Tonic (×");
+    expect(textOf(drunk)).not.toContain('"value":"t:');
+    expect(textOf(drunk)).toContain("Wake Card d");
+    expect(textOf(drunk)).toContain("one a fight");
+  });
+
   it("names what went into the satchel, or what the fall cost", () => {
     const progress = bossRun(30);
     const out = textOf(

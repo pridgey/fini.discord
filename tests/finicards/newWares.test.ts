@@ -6,12 +6,16 @@ import {
   generateShop,
   modsOf,
   playFight,
+  previewRound,
+  primeTonic,
+  tonicStock,
   wareNamed,
   type DungeonState,
   type FightRoom,
 } from "../../modules/finicards/dungeon";
 import { withDungeonBoon } from "../../modules/finicards/boons";
 import { ITEMS } from "../../modules/finicards/items";
+import { parseUseChoice } from "../../modules/finicards/ui/dungeonMessage";
 import type { BattleCard } from "../../modules/finicards/types";
 import type { CardType } from "../../types/PocketbaseTablesV2";
 
@@ -188,5 +192,77 @@ describe("the ally", () => {
     const state = run();
     applyEffect(state, { kind: "ally" });
     expect(state.allies).toBe(1);
+  });
+});
+
+describe("tonics", () => {
+  const power2 = { stat: "power", size: 2 } as const;
+  const wit1 = { stat: "wit", size: 1 } as const;
+  const held = (extra: Partial<DungeonState> = {}) =>
+    run("normal", { tonics: [power2, power2, wit1], wards: 1, ...extra });
+
+  it("are bought off the shelf and carried", () => {
+    const state = run();
+    applyEffect(state, { kind: "tonic", tonic: power2 });
+    expect(state.tonics).toEqual([power2]);
+  });
+
+  it("are counted by kind, strongest first", () => {
+    expect(tonicStock(held())).toEqual([
+      { tonic: power2, count: 2 },
+      { tonic: wit1, count: 1 },
+    ]);
+  });
+
+  it("raise the readied stat for the next card played, and are spent on it", () => {
+    const card4 = card("p", "power", [4, 1, 1]);
+    const primed = primeTonic(held(), power2);
+    expect(primed.primed).toEqual(power2);
+    expect(previewRound(primed, card4).challenger.attackStat).toBe(6);
+
+    const outcome = playFight(primed, card4, source);
+    expect(outcome.round.challenger.attackStat).toBe(6);
+    expect(outcome.state.tonics).toEqual([power2, wit1]);
+    expect(outcome.state.primed).toBeUndefined();
+    expect(outcome.state.tonicRoom).toBe(primed.depth);
+    expect(outcome.state.recap?.lines.join(" ")).toContain("+2 Power Tonic");
+  });
+
+  it("allow one a fight, through a stalemate too", () => {
+    const outcome = playFight(
+      primeTonic(held({ secondWinds: 1 }), power2),
+      weak,
+      source,
+    );
+    expect(outcome.result).toBe("stalemate");
+    expect(() => primeTonic(outcome.state, wit1)).toThrow("one a fight");
+  });
+
+  it("can be put back before a card is played", () => {
+    const back = primeTonic(primeTonic(held(), power2), null);
+    expect(back.primed).toBeUndefined();
+    expect(back.tonics).toHaveLength(3);
+    expect(playFight(back, weak, source).state.tonics).toHaveLength(3);
+  });
+
+  it("are refused outside a fight, or when none is held", () => {
+    expect(() => primeTonic(held(), { stat: "heart", size: 3 })).toThrow(
+      "don't have",
+    );
+    expect(() =>
+      primeTonic({ ...held(), phase: "doors" }, power2),
+    ).toThrow("fight");
+  });
+
+  it("read back from the item dropdown, beside a coffee's wake", () => {
+    expect(parseUseChoice("t:wit:3")).toEqual({
+      kind: "tonic",
+      tonic: { stat: "wit", size: 3 },
+    });
+    expect(parseUseChoice("t:none")).toEqual({ kind: "tonic", tonic: null });
+    expect(parseUseChoice("w4")).toEqual({ kind: "wake", handIndex: 4 });
+    expect(parseUseChoice("t:wit:4")).toBeNull();
+    expect(parseUseChoice("t:luck:1")).toBeNull();
+    expect(parseUseChoice("w")).toBeNull();
   });
 });

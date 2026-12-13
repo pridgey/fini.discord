@@ -21,6 +21,8 @@ import {
   playEvent,
   playFight,
   previewCards,
+  primeTonic,
+  type Tonic,
   redealHand,
   skipEvent,
   type DungeonState,
@@ -282,7 +284,9 @@ export type DungeonAction =
   /** Walk out of the dungeon. */
   | { kind: "retreat" }
   /** Spend a strong coffee on the resting card at this index of the hand. */
-  | { kind: "wake"; handIndex: number };
+  | { kind: "wake"; handIndex: number }
+  /** Ready a tonic for the next card played into this fight, or null to put it back. */
+  | { kind: "tonic"; tonic: Tonic | null };
 
 export type ActionOutcome =
   { ok: false; reason: string } | { ok: true; run: V2DungeonRunRecord };
@@ -342,6 +346,9 @@ export const act = async (
 
       case "buy":
         return await save(buyOffer(state, action.index, await roomSource(run)));
+
+      case "tonic":
+        return await save(primeTonic(state, action.tonic));
 
       case "wake": {
         const cardId = (run.hand ?? [])[action.handIndex];
