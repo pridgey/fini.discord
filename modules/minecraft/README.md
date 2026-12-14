@@ -398,6 +398,19 @@ ls -l --time-style=+%Y-%m-%d mods/*.jar | awk '{print $6}' | sort | uniq -c
 
 Two dates in that output means you merged.
 
+Two more steps every update needs, both learned on the 1.3.0 → 2.2.1 update
+(13Dec2026):
+
+- **`chmod +x startserver.sh`** after copying in the pack's copy. The server
+  pack zip doesn't keep the executable bit, so `screen` can't run the script,
+  the session dies at once, and the boot fails as "Server process exited before
+  writing any logs".
+- **Put Fini's own jars back** - `SiliconeDolls` and `RollingGate` are not
+  part of the pack (see `docs/Minecraft-bot-todo.md`), so replacing `mods/`
+  removes them and the bot can't be spawned. Copy them from the old `mods/`
+  before discarding it. The generated `fini_*.js` KubeJS scripts can be
+  copied back the same way, and they need a full restart to bind.
+
 The same test applies to every **pack-shipped** directory, because they all
 break the same way — a leftover file referencing content the new version
 dropped. One stale `kubejs/data/.../pokemon_center.json` from a previous

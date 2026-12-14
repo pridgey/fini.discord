@@ -49,6 +49,8 @@ export const execute: ButtonHandler["execute"] = async (
         `**3.** In \`${MINECRAFT_SERVER_DIR}\`, **delete** \`mods/\` and \`config/\` and put the new ones in place.`,
         "Extracting over the top instead of replacing leaves both versions of every jar, and the server won't boot.",
         "**4.** Leave `world/`, `server.properties`, `ops.json`, `whitelist.json`, `banned-*.json` and `usercache.json` alone.",
+        "Copy the new `startserver.sh` in too and `chmod +x` it - the zip drops the executable bit.",
+        "Put back Fini's `SiliconeDolls` and `RollingGate` jars and `kubejs/server_scripts/fini_*.js` from the old copies - the pack doesn't ship them.",
         "**5.** Press **Start Server** — I'll run the NeoForge installer automatically if the pack bumped its version.",
       ]
         .filter(Boolean)
