@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+  IMAGE_RETRIEVAL_RULE,
   NO_FURTHER_RETRIEVAL,
   RETRIEVAL_SKIP,
   STYLE_REMINDER,
@@ -82,6 +83,17 @@ describe("buildRetrievalPrompt", () => {
 
     expect(prompt).toContain("2026");
     expect(prompt).toContain("August");
+  });
+
+  // Shown the image, the model still searched "Japanese character in image"
+  // until it was told how to use it.
+  it("adds the image rule only when an image is attached", () => {
+    expect(buildRetrievalPrompt(new Date(), true)).toContain(
+      IMAGE_RETRIEVAL_RULE,
+    );
+    expect(buildRetrievalPrompt(new Date())).not.toContain(
+      IMAGE_RETRIEVAL_RULE,
+    );
   });
 
   it("names the skip sentinel it expects back", () => {

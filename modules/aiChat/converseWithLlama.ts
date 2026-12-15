@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { ChatRecord } from "../../types/PocketbaseTables";
 import { CHAT_TYPE_LLAMA } from "./chatTypes";
 import {
@@ -97,7 +98,10 @@ const SAMPLING = {
  * repeated sequences is a poor fit for answers that must repeat a term
  * exactly ("Eb7 ... Eb7"). It gets ordinary settings instead.
  */
-export const SAMPLING_FOR: Record<LlamaBackend["name"], Record<string, number>> = {
+export const SAMPLING_FOR: Record<
+  LlamaBackend["name"],
+  Record<string, number>
+> = {
   light: SAMPLING,
   heavy: { temperature: 0.7, top_p: 0.8, top_k: 20 },
 };
@@ -241,22 +245,57 @@ export const isLlamaAvailable = async (): Promise<boolean> => {
 };
 
 /**
+ * Longest side, in pixels, an attached image is scaled down to.
+ *
+ * Gemma's image token count follows resolution up to a cap of roughly 1100,
+ * which a phone photo hits. 1536px costs about 760 tokens, a quarter less, and
+ * still reads like the original. Smaller is a false economy: on a 3024x4032
+ * photo of a character drawn in sauce, 1024px gave "there are no Japanese
+ * characters", and 768px and 512px gave "please provide the image" - the model
+ * stops using a picture it can't make out and claims it was never sent.
+ */
+const IMAGE_MAX_SIDE = 1536;
+
+/**
  * Turns a discord attachment into the data URL llama.cpp's OpenAI-compatible
- * endpoint expects. Only images are supported - the multimodal projector can't
- * do anything with a pdf or a zip.
+ * endpoint expects, scaled down to {@link IMAGE_MAX_SIDE}. Only images are
+ * supported - the multimodal projector can't do anything with a pdf or a zip.
  * @param url The discord CDN url
  * @returns A `data:` url, or "" if the download failed
  */
 const attachmentToDataUrl = async (url: string): Promise<string> => {
+  let original: Buffer;
+  let originalType: string;
   try {
     const response = await fetch(url);
-    const mimeType = response.headers.get("content-type") || "image/png";
-    const base64 = Buffer.from(await response.arrayBuffer()).toString("base64");
-
-    return `data:${mimeType};base64,${base64}`;
+    if (!response.ok) {
+      throw new Error(`${response.status} ${response.statusText}`);
+    }
+    originalType = response.headers.get("content-type") || "image/png";
+    original = Buffer.from(await response.arrayBuffer());
   } catch (err) {
     console.error("Error downloading attachment for llama:", err);
     return "";
+  }
+
+  try {
+    const image = sharp(original).rotate();
+    const { hasAlpha } = await image.metadata();
+    const resized = image.resize(IMAGE_MAX_SIDE, IMAGE_MAX_SIDE, {
+      fit: "inside",
+      withoutEnlargement: true,
+    });
+
+    // JPEG unless there's transparency to keep, which JPEG would turn black.
+    const [buffer, mimeType] = hasAlpha
+      ? [await resized.png().toBuffer(), "image/png"]
+      : [await resized.jpeg({ quality: 85 }).toBuffer(), "image/jpeg"];
+
+    return `data:${mimeType};base64,${buffer.toString("base64")}`;
+  } catch (err) {
+    // Not every format sharp is handed will decode. llama.cpp may still cope.
+    console.error("Could not resize attachment, sending it as is:", err);
+    return `data:${originalType};base64,${original.toString("base64")}`;
   }
 };
 
@@ -342,10 +381,11 @@ const requestCompletion = async ({
 /**
  * Reduces the conversation to the cheapest form that still decides correctly.
  *
- * Older turns are trimmed to a topic-sized excerpt and any inline image is
- * dropped: running the multimodal projector twice per message is a real cost,
- * and a question that needs both an image and a web search is rare enough to
- * be worth answering without the search.
+ * Older turns are trimmed to a topic-sized excerpt and lose any inline image.
+ * The newest turn is kept whole, image included: deciding whether to search
+ * blind, the model searched "Japanese character in image" for a photo of a
+ * character drawn in sauce. Seeing it costs one more pass through the
+ * multimodal projector, about 760 tokens at {@link IMAGE_MAX_SIDE}.
  *
  * Exported for testing.
  * @param conversation History plus the current user message
@@ -355,6 +395,8 @@ export const forRetrieval = (conversation: LlamaMessage[]): LlamaMessage[] => {
   const recent = conversation.slice(-RETRIEVAL_HISTORY_TURNS);
 
   return recent.map((turn, index) => {
+    if (index === recent.length - 1) return turn;
+
     const text =
       typeof turn.content === "string"
         ? turn.content
@@ -363,12 +405,10 @@ export const forRetrieval = (conversation: LlamaMessage[]): LlamaMessage[] => {
             .join(" ")
             .trim();
 
-    const isNewest = index === recent.length - 1;
-
     return {
       ...turn,
       content:
-        isNewest || text.length <= RETRIEVAL_TURN_CHARS
+        text.length <= RETRIEVAL_TURN_CHARS
           ? text
           : `${text.slice(0, RETRIEVAL_TURN_CHARS)}...`,
     };
@@ -418,12 +458,14 @@ const trimToolResult = (turn: LlamaMessage): LlamaMessage => {
  * @param conversation History plus the current user message, with no persona
  * @param tools The tools llama.cpp is currently exposing
  * @param backend Which model makes the decision
+ * @param hasImage Whether the newest turn carries an image
  * @returns Assistant and tool turns to append before answering, possibly empty
  */
 const runRetrieval = async (
   conversation: LlamaMessage[],
   tools: LlamaToolDefinition[],
   backend: LlamaBackend,
+  hasImage: boolean,
 ): Promise<LlamaMessage[]> => {
   const turns: LlamaMessage[] = [];
 
@@ -444,7 +486,10 @@ const runRetrieval = async (
       const messages = [
         ...conversation,
         ...turns.map(trimToolResult),
-        { role: "system" as const, content: buildRetrievalPrompt() },
+        {
+          role: "system" as const,
+          content: buildRetrievalPrompt(new Date(), hasImage),
+        },
       ];
 
       const decision = await requestCompletion({
@@ -738,6 +783,7 @@ export const converseWithLlama = async ({
           forRetrieval(conversation),
           availableTools,
           LIGHT_BACKEND,
+          !!imageDataUrl,
         )
       : [];
 

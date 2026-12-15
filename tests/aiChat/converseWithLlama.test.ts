@@ -71,9 +71,32 @@ describe("forRetrieval", () => {
     expect(result.at(-1)?.content).toBe("turn 29");
   });
 
-  // Running the multimodal projector a second time per message is a real cost,
-  // and the retrieval decision does not need to see the picture.
-  it("drops inline images but keeps the text beside them", () => {
+  // Deciding blind, the model searched "Japanese character in image" for a
+  // photo of a character drawn in sauce. The newest turn keeps its picture.
+  it("keeps the image on the newest turn", () => {
+    const newest = {
+      role: "user" as const,
+      content: [
+        { type: "text" as const, text: "what is this?" },
+        {
+          type: "image_url" as const,
+          image_url: { url: "data:image/png;base64,AAA" },
+        },
+      ],
+    };
+
+    const result = forRetrieval([
+      { role: "user", content: "hi" },
+      { role: "assistant", content: "hello" },
+      newest,
+    ]);
+
+    expect(result.at(-1)).toEqual(newest);
+  });
+
+  // An older image would be a second pass through the projector for a
+  // question that has already been answered.
+  it("drops images from older turns but keeps the text beside them", () => {
     const result = forRetrieval([
       {
         role: "user",
@@ -85,6 +108,8 @@ describe("forRetrieval", () => {
           },
         ],
       },
+      { role: "assistant", content: "A cat." },
+      { role: "user", content: "what breed?" },
     ]);
 
     expect(result[0].content).toBe("what is this?");
