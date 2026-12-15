@@ -36,6 +36,7 @@ import {
   buildSystemPrompt,
 } from "./systemPrompt";
 import { AIConverseProps } from "./types";
+import { readImage, withImageNote } from "./imageNote";
 
 /**
  * Talks to the llama.cpp server running locally next to the bot, using its
@@ -762,12 +763,26 @@ export const converseWithLlama = async ({
       finalMessage = `${replyContext} ${finalMessage}`;
     }
 
-    // Inline any image attachment for the multimodal projector to look at
     const imageDataUrl = attachment?.contentType?.startsWith("image/")
       ? await attachmentToDataUrl(attachment.url)
       : "";
 
-    if (imageDataUrl) {
+    /*
+     * An image goes to the vision model first. Its note turns the message
+     * into plain text for everything after - see imageNote.ts - and when the
+     * image alone answers the question, Fini stops there. Without a note
+     * (vision model down, or a bad reply) Gemma looks at the image itself.
+     */
+    const imageNote = imageDataUrl
+      ? await readImage(imageDataUrl, finalMessage)
+      : undefined;
+    const seesImage = !!imageDataUrl && !imageNote;
+
+    if (imageNote) {
+      finalMessage = withImageNote(finalMessage, imageNote);
+    }
+
+    if (seesImage) {
       conversation.push({
         role: "user",
         content: [
@@ -779,57 +794,6 @@ export const converseWithLlama = async ({
       conversation.push({ role: "user", content: finalMessage });
     }
 
-    /*
-     * Tools come from whatever MCP servers llama.cpp was started with. An empty
-     * list is normal - it's what you get without --mcp-servers-config - and
-     * skips the retrieval pass entirely rather than spending a generation on a
-     * decision with no way to act on it.
-     *
-     * skipHistory marks the one-shot generation commands (a poem, a death
-     * battle). Those want one pass at a creative prompt, not an agent that may
-     * wander off to search, so they opt out.
-     */
-    const [availableTools, backend] = await Promise.all([
-      options.skipHistory ? [] : getAvailableTools(),
-      chooseBackend(finalMessage, conversationKey, previous, !!imageDataUrl),
-    ]);
-
-    console.log("Submitting to llama.cpp for response", {
-      finalMessage,
-      historyTurns: conversation.length - 1,
-      withImage: !!imageDataUrl,
-      toolCount: availableTools.length,
-    });
-
-    const retrievalStart = Date.now();
-    const toolTurns = availableTools.length
-      ? // Always on the light model. Deciding whether to search is a short
-        // job Gemma got right 5 times out of 5 in testing, in 4-7 seconds;
-        // on the bigger model the same step took 7-16.
-        await runRetrieval(
-          forRetrieval(conversation),
-          availableTools,
-          LIGHT_BACKEND,
-          !!imageDataUrl,
-        )
-      : [];
-
-    if (availableTools.length) {
-      console.log("Retrieval finished", {
-        ms: Date.now() - retrievalStart,
-        searched: toolTurns.length > 0,
-      });
-    }
-
-    // Identity and grounding go in the system turn. Without an identity here
-    // Gemma answered "who are you?" with "I am a large language model, trained
-    // by Google" 3 times out of 3; with one, it answered as Fini.
-    //
-    // The identity is always plain Fini, even when the user has a personality
-    // on. The personality is applied afterwards by rewriteInPersona, so it
-    // changes how the answer sounds without changing what it says.
-    const systemPrompt: string[] = [];
-
     const personality = options.skipPersonality
       ? undefined
       : await getActivePersonality(userID, server).catch((err) => {
@@ -840,92 +804,162 @@ export const converseWithLlama = async ({
           return undefined;
         });
 
-    if (!options.skipPersonality) {
-      systemPrompt.push(NEUTRAL_PERSONALITY);
-    }
-
-    if (!options.skipHistory) {
-      systemPrompt.push(buildSystemPrompt());
-    }
-
-    const answerMessages: LlamaMessage[] = [];
-
-    if (systemPrompt.length) {
-      answerMessages.push({
-        role: "system",
-        content: systemPrompt.join("\n\n"),
-      });
-    }
-
-    answerMessages.push(...forAnswer(conversation), ...toolTurns);
-
-    /*
-     * The style rules are appended per request rather than stored, so they stay
-     * the final turn and never leak into saved history.
-     *
-     * The model imitates its own recent turns far more strongly than it follows
-     * the opening system prompt: with emoji and stage directions in the history
-     * it reproduced them 4 times out of 4, against 0 of 4 from a clean history.
-     * Restating the rules here put that back to 0.
+    /**
+     * The search and answer passes, for every message the vision model
+     * didn't answer outright.
+     * @returns The plain answer and the model that wrote it
      */
-    if (!options.skipHistory) {
-      answerMessages.push({
-        role: "system",
-        content: [STYLE_REMINDER, NO_FURTHER_RETRIEVAL].join(" "),
+    const searchAndAnswer = async (): Promise<{
+      responseText: string;
+      answeredBy: LlamaBackend;
+    }> => {
+      /*
+       * Tools come from whatever MCP servers llama.cpp was started with. An empty
+       * list is normal - it's what you get without --mcp-servers-config - and
+       * skips the retrieval pass entirely rather than spending a generation on a
+       * decision with no way to act on it.
+       *
+       * skipHistory marks the one-shot generation commands (a poem, a death
+       * battle). Those want one pass at a creative prompt, not an agent that may
+       * wander off to search, so they opt out.
+       */
+      const [availableTools, backend] = await Promise.all([
+        options.skipHistory ? [] : getAvailableTools(),
+        chooseBackend(finalMessage, conversationKey, previous, seesImage),
+      ]);
+
+      console.log("Submitting to llama.cpp for response", {
+        finalMessage,
+        historyTurns: conversation.length - 1,
+        withImage: seesImage,
+        toolCount: availableTools.length,
       });
-    }
 
-    // No tools on this pass. Retrieval is over, and attaching them here would
-    // both invite another search the user never sees and break the style rules
-    // above - see the invariant on STYLE_REMINDER.
-    let answeredBy = backend;
-    const answer = (with_: LlamaBackend) =>
-      requestCompletion({
-        backend: with_,
-        messages: answerMessages,
-        maxTokens: MAX_CHAT_TOKENS,
-        timeoutMs: REQUEST_TIMEOUT_MS,
+      const retrievalStart = Date.now();
+      const toolTurns = availableTools.length
+        ? // Always on the light model. Deciding whether to search is a short
+          // job Gemma got right 5 times out of 5 in testing, in 4-7 seconds;
+          // on the bigger model the same step took 7-16.
+          await runRetrieval(
+            forRetrieval(conversation),
+            availableTools,
+            LIGHT_BACKEND,
+            seesImage,
+          )
+        : [];
+
+      if (availableTools.length) {
+        console.log("Retrieval finished", {
+          ms: Date.now() - retrievalStart,
+          searched: toolTurns.length > 0,
+        });
+      }
+
+      // Identity and grounding go in the system turn. Without an identity here
+      // Gemma answered "who are you?" with "I am a large language model, trained
+      // by Google" 3 times out of 3; with one, it answered as Fini.
+      //
+      // The identity is always plain Fini, even when the user has a personality
+      // on. The personality is applied afterwards by rewriteInPersona, so it
+      // changes how the answer sounds without changing what it says.
+      const systemPrompt: string[] = [];
+
+      if (!options.skipPersonality) {
+        systemPrompt.push(NEUTRAL_PERSONALITY);
+      }
+
+      if (!options.skipHistory) {
+        systemPrompt.push(buildSystemPrompt());
+      }
+
+      const answerMessages: LlamaMessage[] = [];
+
+      if (systemPrompt.length) {
+        answerMessages.push({
+          role: "system",
+          content: systemPrompt.join("\n\n"),
+        });
+      }
+
+      answerMessages.push(...forAnswer(conversation), ...toolTurns);
+
+      /*
+       * The style rules are appended per request rather than stored, so they stay
+       * the final turn and never leak into saved history.
+       *
+       * The model imitates its own recent turns far more strongly than it follows
+       * the opening system prompt: with emoji and stage directions in the history
+       * it reproduced them 4 times out of 4, against 0 of 4 from a clean history.
+       * Restating the rules here put that back to 0.
+       */
+      if (!options.skipHistory) {
+        answerMessages.push({
+          role: "system",
+          content: [STYLE_REMINDER, NO_FURTHER_RETRIEVAL].join(" "),
+        });
+      }
+
+      // No tools on this pass. Retrieval is over, and attaching them here would
+      // both invite another search the user never sees and break the style rules
+      // above - see the invariant on STYLE_REMINDER.
+      let answeredBy = backend;
+      const answer = (with_: LlamaBackend) =>
+        requestCompletion({
+          backend: with_,
+          messages: answerMessages,
+          maxTokens: MAX_CHAT_TOKENS,
+          timeoutMs: REQUEST_TIMEOUT_MS,
+        });
+
+      const answerStart = Date.now();
+      let choice: LlamaChatChoice | undefined;
+      try {
+        choice = await answer(backend);
+      } catch (err) {
+        // The big model is a shared server that can go away mid-request. Gemma
+        // can still give an answer, which beats an error message.
+        if (backend === LIGHT_BACKEND) throw err;
+        console.error(
+          "The heavy model failed, answering with the light one:",
+          err,
+        );
+        answeredBy = LIGHT_BACKEND;
+        choice = await answer(LIGHT_BACKEND);
+      }
+
+      console.log("Answered", {
+        backend: answeredBy.name,
+        ms: Date.now() - answerStart,
       });
 
-    const answerStart = Date.now();
-    let choice: LlamaChatChoice | undefined;
-    try {
-      choice = await answer(backend);
-    } catch (err) {
-      // The big model is a shared server that can go away mid-request. Gemma
-      // can still give an answer, which beats an error message.
-      if (backend === LIGHT_BACKEND) throw err;
-      console.error(
-        "The heavy model failed, answering with the light one:",
-        err,
-      );
-      answeredBy = LIGHT_BACKEND;
-      choice = await answer(LIGHT_BACKEND);
-    }
+      let responseText = choice?.message?.content?.trim() || "";
 
-    console.log("Answered", {
-      backend: answeredBy.name,
-      ms: Date.now() - answerStart,
-    });
+      // If a chat template ignores DISABLE_THINKING we can still end up with the
+      // answer buried in the reasoning trace. Better to show that than nothing.
+      if (!responseText && choice?.message?.reasoning_content?.trim()) {
+        console.warn("llama.cpp returned only reasoning content, falling back");
+        responseText = choice.message.reasoning_content.trim();
+      }
 
-    let responseText = choice?.message?.content?.trim() || "";
+      if (!responseText) {
+        throw new Error(
+          `llama.cpp returned an empty response (finish_reason: ${choice?.finish_reason})`,
+        );
+      }
 
-    // If a chat template ignores DISABLE_THINKING we can still end up with the
-    // answer buried in the reasoning trace. Better to show that than nothing.
-    if (!responseText && choice?.message?.reasoning_content?.trim()) {
-      console.warn("llama.cpp returned only reasoning content, falling back");
-      responseText = choice.message.reasoning_content.trim();
-    }
+      return { responseText, answeredBy };
+    };
 
-    if (!responseText) {
-      throw new Error(
-        `llama.cpp returned an empty response (finish_reason: ${choice?.finish_reason})`,
-      );
-    }
+    // A vision answer is the plain answer; persona and saving apply as usual.
+    const { responseText, answeredBy } = imageNote?.answer
+      ? { responseText: imageNote.answer, answeredBy: LIGHT_BACKEND }
+      : await searchAndAnswer();
 
     // Logged before any persona rewrite, so a bad reply can be pinned on the
     // answer or on the rewrite without digging it out of the chat history.
-    console.log("Plain answer:", responseText);
+    console.log("Plain answer:", responseText, {
+      by: imageNote?.answer ? "vision" : answeredBy.name,
+    });
 
     /*
      * History keeps the plain answer, not the persona's version. The answer
@@ -947,7 +981,7 @@ export const converseWithLlama = async ({
       console.log("Rewrote in persona", { ms: Date.now() - rewriteStart });
     }
 
-    rememberTier(conversationKey, answeredBy.name);
+    if (!imageNote?.answer) rememberTier(conversationKey, answeredBy.name);
 
     // Save both sides of the exchange. No anthropic client is passed because
     // this backend never uploads files, so there's nothing remote to clean up.
@@ -955,7 +989,8 @@ export const converseWithLlama = async ({
       await saveChatMessage({
         author: "user",
         chatType: CHAT_TYPE,
-        message,
+        // With the note, so a follow-up about the image can be answered.
+        message: imageNote ? withImageNote(message, imageNote) : message,
         server_id: server,
         user_id: userID,
       });

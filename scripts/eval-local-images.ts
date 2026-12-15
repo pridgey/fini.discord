@@ -483,6 +483,9 @@ type Answer = {
   ms: number;
   searched?: boolean;
   queries?: string[];
+  /** For "fini": the vision model's note, and whether it answered outright. */
+  note?: string;
+  byVision?: boolean;
   error?: string;
   verdict?: Verdict;
 };
@@ -543,11 +546,17 @@ const askFini = async (
   const realGroup = console.group;
   const realGroupEnd = console.groupEnd;
   let searched: boolean | undefined;
+  let note: string | undefined;
+  let byVision = false;
   const queries: string[] = [];
 
   console.log = (...args: unknown[]) => {
     const [label, detail] = args as [string, Record<string, unknown>];
     if (label === "Retrieval finished") searched = Boolean(detail?.searched);
+    if (label === "Image note") note = String(detail?.sees);
+    if (label === "Plain answer:") {
+      byVision = (args[2] as { by?: string } | undefined)?.by === "vision";
+    }
     if (label === "Executing tool:") {
       const toolArgs = detail?.args as Record<string, unknown> | undefined;
       queries.push(String(toolArgs?.query ?? toolArgs?.url ?? detail?.name));
@@ -568,7 +577,7 @@ const askFini = async (
       } as Attachment,
       options: { skipSave: true, skipPersonality: true, history },
     });
-    return { answer, searched, queries };
+    return { answer, searched, queries, note, byVision };
   } finally {
     console.log = realLog;
     console.group = realGroup;
@@ -612,7 +621,7 @@ const run = async (
           ms: Date.now() - started,
         };
       case "fini": {
-        const { answer, searched, queries } = await askFini(
+        const { answer, searched, queries, note, byVision } = await askFini(
           c.question,
           image,
           history,
@@ -622,6 +631,8 @@ const run = async (
           answer,
           searched,
           queries,
+          note,
+          byVision,
           ms: Date.now() - started,
         };
       }
@@ -766,7 +777,14 @@ const summarize = (configs: ConfigName[], cases: Case[], answers: Answer[]) => {
       const a = answers.find((x) => x.config === config && x.caseId === c.id);
       if (!a?.verdict) return "?";
       const noImage = SAYS_NO_IMAGE.test(a.answer) ? " no-image" : "";
-      const searched = config === "fini" ? (a.searched ? " +s" : " -s") : "";
+      const searched =
+        config !== "fini"
+          ? ""
+          : a.byVision
+            ? " vision"
+            : a.searched
+              ? " +s"
+              : " -s";
       return `${MARK[a.verdict.verdict]}${searched}${noImage}`;
     });
     lines.push(`| ${c.id} | ${c.image} | ${c.search} | ${cells.join(" | ")} |`);
@@ -776,6 +794,15 @@ const summarize = (configs: ConfigName[], cases: Case[], answers: Answer[]) => {
   for (const a of answers) {
     if (a.queries?.length) {
       lines.push(`- #${a.caseId} ${a.config}: ${a.queries.join("; ")}`);
+    }
+  }
+
+  lines.push("", "What the vision model saw:");
+  for (const a of answers) {
+    if (a.note) {
+      lines.push(
+        `- #${a.caseId} ${a.config}${a.byVision ? " (answered)" : ""}: ${a.note}`,
+      );
     }
   }
 

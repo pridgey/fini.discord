@@ -65,6 +65,30 @@ export const HEAVY_BACKEND: LlamaBackend = {
 };
 
 /**
+ * The vision model that reads attached images before Fini answers - see
+ * imageNote.ts. Optional: when it isn't running, Gemma looks at the image
+ * itself.
+ *
+ * Started by `npm start` (Qwen3-VL 4B). Its flags, each learned the hard way:
+ * - `-ngl 99 --no-mmproj-offload`: the model on the GPU, beside the shared
+ *   Qwen3.5-9B, with the image encoder on the CPU. Both on the GPU left no
+ *   room to encode an image.
+ * - `--sleep-idle-seconds 300`: after five quiet minutes it frees its ~3 GB of
+ *   GPU and most of its RAM. Waking costs about 12 seconds.
+ * - `--cache-ram 0`: llama.cpp otherwise keeps up to 8 GB of past prompts in
+ *   RAM. Every image is new, so it only filled 6.5 GB and pushed Gemma and
+ *   the bot into swap.
+ * - `-np 1 --image-max-tokens 2048`: with several slots sharing the 4k
+ *   context, a large photo found no room and failed to decode.
+ * - `|| echo ...`: a crash must not trip --kill-others-on-fail and take the
+ *   bot down; Fini falls back to Gemma instead.
+ */
+export const VISION_BACKEND = {
+  url: process.env.LLAMA_VISION_API_URL || "http://127.0.0.1:8094",
+  model: process.env.LLAMA_VISION_MODEL || "qwen3-vl-4b",
+};
+
+/**
  * The decision model (Kev-0.8B) that picks a backend for each message. It
  * answers through llama.cpp's /v1/systemone endpoint rather than chat.
  */
