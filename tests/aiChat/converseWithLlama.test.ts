@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   foldSystemTurns,
+  forAnswer,
   forRetrieval,
   isSkip,
 } from "../../modules/aiChat/converseWithLlama";
@@ -126,6 +127,42 @@ describe("forRetrieval", () => {
       "user",
       "assistant",
       "user",
+    ]);
+  });
+});
+
+describe("forAnswer", () => {
+  const history = Array.from({ length: 10 }, (_, i) => ({
+    role: i % 2 ? ("assistant" as const) : ("user" as const),
+    content: `turn ${i}`,
+  }));
+
+  it("keeps the whole conversation for a text message", () => {
+    const conversation = [
+      ...history,
+      { role: "user" as const, content: "and now?" },
+    ];
+
+    expect(forAnswer(conversation)).toEqual(conversation);
+  });
+
+  // A long history in front of a picture is what drew Gemma away from it.
+  it("keeps only the last exchange before an image", () => {
+    const image = {
+      role: "user" as const,
+      content: [
+        { type: "text" as const, text: "and this one?" },
+        {
+          type: "image_url" as const,
+          image_url: { url: "data:image/png;base64,AAA" },
+        },
+      ],
+    };
+
+    expect(forAnswer([...history, image])).toEqual([
+      { role: "user", content: "turn 8" },
+      { role: "assistant", content: "turn 9" },
+      image,
     ]);
   });
 });

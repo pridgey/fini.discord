@@ -286,7 +286,7 @@ type Answer = {
   verdict?: Verdict;
 };
 
-type Verdict = {
+export type Verdict = {
   verdict: "correct" | "partial" | "wrong" | "declined";
   false_claims: string[];
   note: string;
@@ -454,9 +454,9 @@ Verdicts:
 
 List in false_claims every statement in the answer that is factually false (empty if none). Keep note to one sentence.`;
 
-const grade = async (
+export const grade = async (
   client: Anthropic,
-  q: Question,
+  q: Pick<Question, "question" | "reference">,
   answer: string,
 ): Promise<Verdict> => {
   const response = await client.beta.messages.create({
@@ -488,7 +488,7 @@ const grade = async (
 };
 
 /** Runs `tasks` with at most `limit` in flight. */
-const pool = async <T>(limit: number, tasks: (() => Promise<T>)[]) => {
+export const pool = async <T>(limit: number, tasks: (() => Promise<T>)[]) => {
   const results: T[] = [];
   let next = 0;
   await Promise.all(
@@ -597,7 +597,7 @@ const main = async () => {
   console.log(`\n${summary}\nWrote ${outDir}/answers.json and summary.md`);
 };
 
-const MARK: Record<Verdict["verdict"], string> = {
+export const MARK: Record<Verdict["verdict"], string> = {
   correct: "✅",
   partial: "〰️",
   wrong: "❌",

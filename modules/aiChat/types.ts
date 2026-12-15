@@ -13,6 +13,11 @@ export type AIConverseOptions = {
    * flips their chat preference.
    */
   model?: ChatModel;
+  /**
+   * Turns to use as the conversation so far, in place of the saved history.
+   * For evals, which need the same history on every run. Local model only.
+   */
+  history?: { author: "user" | "bot"; message: string }[];
 };
 
 export type AIConverseProps = {

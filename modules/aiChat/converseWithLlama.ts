@@ -145,6 +145,16 @@ const RETRIEVAL_MAX_TOKENS = 300;
 const RETRIEVAL_HISTORY_TURNS = 8;
 
 /**
+ * How many earlier turns the answer pass sees when the newest message carries
+ * an image: the last exchange, so "and this one?" still has its referent.
+ *
+ * The rest of the history is dropped because a 2B model looking at a picture
+ * is easily drawn back to the text around it. With a long history and search
+ * results in front, Gemma answered a photo with "you did not provide an image".
+ */
+const IMAGE_ANSWER_HISTORY_TURNS = 2;
+
+/**
  * How much of each older turn the retrieval pass is shown.
  *
  * Prompt processing, not generation, is what the retrieval pass costs: on this
@@ -413,6 +423,26 @@ export const forRetrieval = (conversation: LlamaMessage[]): LlamaMessage[] => {
           : `${text.slice(0, RETRIEVAL_TURN_CHARS)}...`,
     };
   });
+};
+
+/**
+ * The conversation the answer pass sees: all of it, unless the newest turn
+ * carries an image, in which case only the last
+ * {@link IMAGE_ANSWER_HISTORY_TURNS} turns before it.
+ *
+ * Exported for testing.
+ * @param conversation History plus the current user message
+ * @returns The turns to answer from
+ */
+export const forAnswer = (conversation: LlamaMessage[]): LlamaMessage[] => {
+  const newest = conversation.at(-1);
+  const hasImage =
+    Array.isArray(newest?.content) &&
+    newest.content.some((part) => part.type === "image_url");
+
+  return hasImage
+    ? conversation.slice(-(IMAGE_ANSWER_HISTORY_TURNS + 1))
+    : conversation;
 };
 
 /**
@@ -706,11 +736,8 @@ export const converseWithLlama = async ({
     const conversationKey = `${server}:${userID}`;
 
     if (!options.skipHistory) {
-      const userHistory: ChatRecord[] = await getChatHistory(
-        userID,
-        server,
-        CHAT_TYPE,
-      );
+      const userHistory: Pick<ChatRecord, "author" | "message">[] =
+        options.history ?? (await getChatHistory(userID, server, CHAT_TYPE));
       console.log("Retrieved User History of length:", userHistory.length);
 
       for (const record of userHistory) {
@@ -830,7 +857,7 @@ export const converseWithLlama = async ({
       });
     }
 
-    answerMessages.push(...conversation, ...toolTurns);
+    answerMessages.push(...forAnswer(conversation), ...toolTurns);
 
     /*
      * The style rules are appended per request rather than stored, so they stay
@@ -895,6 +922,10 @@ export const converseWithLlama = async ({
         `llama.cpp returned an empty response (finish_reason: ${choice?.finish_reason})`,
       );
     }
+
+    // Logged before any persona rewrite, so a bad reply can be pinned on the
+    // answer or on the rewrite without digging it out of the chat history.
+    console.log("Plain answer:", responseText);
 
     /*
      * History keeps the plain answer, not the persona's version. The answer
