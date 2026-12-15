@@ -41,7 +41,13 @@ export type LlamaBackend = {
   trailingSystemTurns: boolean;
 };
 
-/** Gemma on the CPU: started alongside the bot, answers everyday chat. */
+/**
+ * Gemma on the CPU: started alongside the bot, answers everyday chat.
+ *
+ * `npm start` gives it `--cache-ram 1024`. llama.cpp otherwise keeps up to
+ * 8 GB of past prompts in RAM, and on this 15 GB machine Gemma had 5.7 GB of
+ * itself in swap, slowing every reply.
+ */
 export const LIGHT_BACKEND: LlamaBackend = {
   name: "light",
   url: LLAMA_API_URL,
