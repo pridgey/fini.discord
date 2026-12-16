@@ -183,6 +183,7 @@ describe("posting the daily", () => {
 
     await announceFinish(client, "serverA", {
       game: "geo",
+      userId: "u1",
       name: "graham1",
       total: 267,
       cityRight: true,
@@ -197,25 +198,30 @@ describe("posting the daily", () => {
     );
   });
 
-  it("keeps one finish card in the channel, replacing the last", async () => {
+  it("keeps one finish card per player, replacing their last", async () => {
     const { client, sent, deleted } = fakeClient();
     await postDailies(client);
-    const finish = (name: string) =>
-      announceFinish(client, "serverB", {
-        game: "geo",
-        name,
-        total: 100,
-        cityRight: false,
-      });
+    rounds.daily_gist_round = gist;
+    const finish = (userId: string, game: "geo" | "gist") =>
+      announceFinish(
+        client,
+        "serverB",
+        game === "geo"
+          ? { game, userId, name: userId, total: 100, cityRight: false }
+          : { game, userId, name: userId, fc: 40, letters: 3 },
+      );
 
-    await finish("aya");
-    const first = `msg${sent.length}`;
-    expect(deleted).not.toContain(first);
+    await finish("aya", "geo");
+    const ayas = `msg${sent.length}`;
+    await finish("fen", "geo");
+    const fens = `msg${sent.length}`;
+    // Two players, two cards.
+    expect(deleted).toEqual([]);
 
-    await finish("fen");
-    expect(sent.at(-1)).toContain("fen");
-    expect(deleted).toContain(first);
-    expect(deleted).not.toContain(`msg${sent.length}`);
+    await finish("aya", "gist");
+    expect(sent.at(-1)).toContain("**aya** got the gist");
+    expect(deleted).toEqual([ayas]);
+    expect(deleted).not.toContain(fens);
   });
 
   it("puts Reel in the post, on the days it's there at noon", async () => {
@@ -306,6 +312,7 @@ describe("posting the daily", () => {
 
     await announceFinish(client, "serverA", {
       game: "gist",
+      userId: "u1",
       name: "Aya",
       fc: 48,
       letters: 4,
@@ -327,6 +334,7 @@ describe("posting the daily", () => {
 
     await announceFinish(client, "serverA", {
       game: "reel",
+      userId: "u1",
       name: "Aya",
       frame: 2,
       fc: 25,

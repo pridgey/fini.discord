@@ -48,7 +48,12 @@ export const execute: ModalHandler["execute"] = async (
   dailyPlayed(
     interaction.client,
     interaction.guildId,
-    solve && { game: "gist", name: player.displayName, ...solve },
+    solve && {
+        game: "gist",
+        userId: player.userId,
+        name: player.displayName,
+        ...solve,
+      },
   );
   await interaction.editReply({ ...board, attachments: [] });
 };

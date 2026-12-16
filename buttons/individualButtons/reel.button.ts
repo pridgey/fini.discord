@@ -70,7 +70,12 @@ export const execute: ButtonHandler["execute"] = async (
     dailyPlayed(
       interaction.client,
       interaction.guildId,
-      solve && { game: "reel", name: player.displayName, ...solve },
+      solve && {
+        game: "reel",
+        userId: player.userId,
+        name: player.displayName,
+        ...solve,
+      },
     );
     await interaction.editReply(board);
     return;

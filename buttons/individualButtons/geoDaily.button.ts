@@ -97,6 +97,7 @@ export const execute: ButtonHandler["execute"] = async (
     if ("reveal" in result) {
       dailyPlayed(interaction.client, serverId, {
         game: "geo",
+        userId: interaction.user.id,
         name: displayName,
         total: result.total,
         cityRight: result.cityRight,

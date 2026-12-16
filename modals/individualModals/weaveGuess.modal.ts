@@ -49,7 +49,12 @@ export const execute: ModalHandler["execute"] = async (
     dailyPlayed(
       interaction.client,
       interaction.guildId,
-      solve && { game: "weave", name: player.displayName, ...solve },
+      solve && {
+        game: "weave",
+        userId: player.userId,
+        name: player.displayName,
+        ...solve,
+      },
     );
   }
   // A fresh image replaces the old one rather than piling up beside it.

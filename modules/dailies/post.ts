@@ -361,21 +361,20 @@ const savedAt = (record: object): number =>
   Date.parse((record as { updated?: string }).updated ?? "") || 0;
 
 /**
- * Today's latest wins, newest first: a Where in the World that paid, or a
- * Weave, Reel or Gist solved. Rebuilt from the plays, so it survives a
- * restart, and said the way the finish card said it.
+ * Everything announced today, oldest first: every locked Where in the World
+ * guess, and a Weave, Reel or Gist solved. Rebuilt from the plays, so it
+ * survives a restart, and said the way the finish card said it.
  */
-export const latestWins = (
+export const todaysFinishes = (
   today: Games,
-  count = 2,
 ): { finish: Finish; at: number }[] => {
-  const wins: { finish: Finish; at: number }[] = [];
+  const finishes: { finish: Finish; at: number }[] = [];
   for (const guess of today.geo?.guesses ?? []) {
-    if (guess.total <= 0) continue;
-    wins.push({
+    finishes.push({
       at: savedAt(guess),
       finish: {
         game: "geo",
+        userId: guess.user_id,
         name: guess.username,
         total: guess.total,
         cityRight: reached(guess, "city"),
@@ -387,10 +386,11 @@ export const latestWins = (
     for (const play of today.weave.plays) {
       const progress = progressOf(play);
       if (!play.finished || !finished(puzzle, progress)) continue;
-      wins.push({
+      finishes.push({
         at: savedAt(play),
         finish: {
           game: "weave",
+          userId: play.user_id,
           name: play.username,
           guesses: progress.guesses,
           fc: earned(puzzle, progress),
@@ -404,10 +404,11 @@ export const latestWins = (
     for (const play of today.reel.plays) {
       const frame = solvedOn(round.movie_id, reelProgressOf(play));
       if (!frame) continue;
-      wins.push({
+      finishes.push({
         at: savedAt(play),
         finish: {
           game: "reel",
+          userId: play.user_id,
           name: play.username,
           frame,
           fc: reelEarned(round.movie_id, reelProgressOf(play)),
@@ -418,18 +419,32 @@ export const latestWins = (
   for (const play of today.gist?.plays ?? []) {
     if (!play.solved) continue;
     const progress = gistProgressOf(play);
-    wins.push({
+    finishes.push({
       at: savedAt(play),
       finish: {
         game: "gist",
+        userId: play.user_id,
         name: play.username,
         fc: gistEarned(progress),
         letters: lettersCalled(progress),
       },
     });
   }
-  return wins.sort((a, b) => b.at - a.at).slice(0, count);
+  return finishes.sort((a, b) => a.at - b.at);
 };
+
+/**
+ * Today's latest wins, newest first: a Where in the World that paid, or a
+ * Weave, Reel or Gist solved.
+ */
+export const latestWins = (
+  today: Games,
+  count = 2,
+): { finish: Finish; at: number }[] =>
+  todaysFinishes(today)
+    .filter(({ finish }) => finish.game !== "geo" || finish.total > 0)
+    .reverse()
+    .slice(0, count);
 
 /** The Today card's Latest section: the newest wins, each with how long ago. */
 export const latestSection = (today: Games): string | null => {
@@ -1038,17 +1053,12 @@ export const refreshDailyPost = (cl: Client, serverId: string): void => {
 /* ------------------------------------------------------------- finishing */
 
 /** Someone finishing a game, as the announcement tells it. */
-export type Finish =
-  | { game: "geo"; name: string; total: number; cityRight: boolean }
-  | {
-      game: "weave";
-      name: string;
-      guesses: number;
-      fc: number;
-      thread: boolean;
-    }
-  | { game: "reel"; name: string; frame: number; fc: number }
-  | { game: "gist"; name: string; fc: number; letters: number };
+export type Finish = { userId: string; name: string } & (
+  | { game: "geo"; total: number; cityRight: boolean }
+  | { game: "weave"; guesses: number; fc: number; thread: boolean }
+  | { game: "reel"; frame: number; fc: number }
+  | { game: "gist"; fc: number; letters: number }
+);
 
 /** "🌍 **Aya** played today's Where in the World and won **267 fc**, right down to the city!" */
 export const finishText = (finish: Finish): string => {
@@ -1070,6 +1080,35 @@ export const finishText = (finish: Finish): string => {
   return `🧵 **${finish.name}** solved today's **Weave**${finish.thread ? ", thread and all," : ""} in ${guesses} and won **${finish.fc} fc**!`;
 };
 
+/** "🧵 Weave · 6 guesses · 42 fc": an earlier game on a player's card, in brief. */
+export const finishBrief = (finish: Finish): string => {
+  if (finish.game === "geo") {
+    return `🌍 Where in the World · ${
+      finish.total > 0
+        ? `${finish.total} fc${finish.cityRight ? ", to the city" : ""}`
+        : "empty-handed"
+    }`;
+  }
+  if (finish.game === "reel") {
+    return `🎬 Reel · frame ${finish.frame} · ${finish.fc} fc`;
+  }
+  if (finish.game === "gist") {
+    return `💡 Gist · ${finish.letters} ${finish.letters === 1 ? "letter" : "letters"} · ${finish.fc} fc`;
+  }
+  return `🧵 Weave${finish.thread ? " + thread" : ""} · ${finish.guesses} ${finish.guesses === 1 ? "guess" : "guesses"} · ${finish.fc} fc`;
+};
+
+/**
+ * A player's finish card: the game just finished told in full, then the
+ * day's earlier ones in brief, newest first, so the card stays small however
+ * many they play.
+ */
+export const finishCardText = (latest: Finish, earlier: Finish[]): string =>
+  [
+    finishText(latest),
+    ...[...earlier].reverse().map((finish) => `-# ${finishBrief(finish)}`),
+  ].join("\n");
+
 const FINISH_ACCENT = {
   geo: 0x3b82f6,
   weave: 0x8f6fd8,
@@ -1078,19 +1117,25 @@ const FINISH_ACCENT = {
 } as const;
 
 /**
- * Each server's finish card, so the next one can replace it. In memory: after
- * a restart the one card already out stays, and the next finish starts afresh.
+ * Each player's finish card, by server and player, so their next finish can
+ * replace it. In memory: after a restart the card already out stays, and the
+ * next finish posts a fresh one (with the whole day on it, rebuilt from the
+ * plays).
  */
-const finishCards = new Map<string, { channelId: string; messageId: string }>();
+const finishCards = new Map<
+  string,
+  { day: string; channelId: string; messageId: string }
+>();
 
 /**
- * A small card in the bot channel when someone finishes a game, with a link to
+ * A card in the bot channel when someone finishes a game, with a link to
  * today's post so others can join in. Goes where today's post is, or to the bot
  * channel if there's no post yet.
  *
- * It rolls: the server's previous card is deleted once the new one is out, so
- * the channel holds only the latest. Every win is kept in the post's Latest
- * section and live lines instead.
+ * Each player has one card a day: the newest finish in full, their earlier
+ * games that day in brief under it. A new finish posts the card again at the
+ * bottom of the channel and deletes the old one, so it's seen without piling
+ * up. A new day starts a new card; yesterday's stays.
  */
 export const announceFinish = async (
   cl: Client,
@@ -1118,9 +1163,21 @@ export const announceFinish = async (
   const channelId = post?.channelId ?? (await getBotChannelForServer(serverId));
   if (!channelId) return;
 
+  // The player's other games today. The one just finished is told from
+  // `finish`, which has it exactly, not from its play.
+  const earlier = todaysFinishes(
+    await gamesOn({ geo, weave, reel, gist }, serverId),
+  )
+    .map(({ finish }) => finish)
+    .filter(
+      (other) => other.userId === finish.userId && other.game !== finish.game,
+    );
+
   const card = new ContainerBuilder()
     .setAccentColor(FINISH_ACCENT[finish.game])
-    .addTextDisplayComponents((text) => text.setContent(finishText(finish)));
+    .addTextDisplayComponents((text) =>
+      text.setContent(finishCardText(finish, earlier)),
+    );
   if (post) {
     card.addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -1144,9 +1201,14 @@ export const announceFinish = async (
   });
   if (!sent) return;
 
-  const previous = finishCards.get(serverId);
-  finishCards.set(serverId, { channelId, messageId: sent.id });
-  if (previous) await deleteMessage(cl, previous);
+  const key = `${serverId}:${finish.userId}`;
+  const previous = finishCards.get(key);
+  finishCards.set(key, { day, channelId, messageId: sent.id });
+  if (previous?.day === day) await deleteMessage(cl, previous);
+  // Yesterday's cards stay in the channel, but needn't stay in memory.
+  for (const [other, card] of finishCards) {
+    if (card.day !== day) finishCards.delete(other);
+  }
 };
 
 /** Deletes one of the bot's own messages; a failure is logged and let go. */

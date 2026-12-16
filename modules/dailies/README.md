@@ -38,11 +38,14 @@ combined post from the next day. Reel and Gist both can be.
 
 **Finishing a game** - locking in a location guess, finding Weave's last
 word, naming Reel's film, or solving Gist - is also announced in a small card in the same channel, with a button
-linking back to the day's post (`announceFinish`). The card rolls: once a new
-one is out, the server's previous card is deleted, so the channel only ever
-holds the latest - the nudge to play stays, the pile of them doesn't. The cards
-are tracked in memory, so after a restart the one already out stays put and
-the next finish starts afresh. The game handlers report plays through
+linking back to the day's post (`announceFinish`). Each player has one card a
+day: the game they just finished told in full, and their earlier games that day
+in brief under it (`🎬 Reel · frame 2 · 25 fc`), newest first, so it stays
+small however many they play. A new finish posts the card again at the bottom
+of the channel and deletes their old one - one card per player, not a pile.
+The earlier games are rebuilt from the plays, but the cards are tracked in
+memory, so after a restart the card already out stays and the next finish
+posts a fresh one beside it. A new day starts new cards; yesterday's stay. The game handlers report plays through
 `dailyPlayed`, which updates the live line and announces.
 
 `/daily <game>` opens a game for anyone who'd rather type, and `/daily

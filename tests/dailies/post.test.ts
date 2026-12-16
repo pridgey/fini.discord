@@ -7,7 +7,10 @@ import sharp from "sharp";
 import {
   RECAP_IMAGE,
   dailyPost,
+  finishBrief,
+  finishCardText,
   finishText,
+  todaysFinishes,
   latestSection,
   latestWins,
   recapImage,
@@ -140,7 +143,7 @@ const guess = (
   const checks = ladder
     .slice(0, ladder.indexOf(rung) + 1)
     .map((kind) => ({ kind, label: kind, outcome: "earned", fc: 1 }));
-  return { username, total, km, checks } as DailyGuessRecord;
+  return { user_id: username, username, total, km, checks } as DailyGuessRecord;
 };
 
 const puzzle = generatePuzzle(seeded(7));
@@ -481,18 +484,19 @@ describe("Gist in the post", () => {
 describe("finishing a game", () => {
   it("tells the channel what the player won", () => {
     expect(
-      finishText({ game: "geo", name: "graham1", total: 267, cityRight: true }),
+      finishText({ game: "geo", userId: "u1", name: "graham1", total: 267, cityRight: true }),
     ).toBe(
       "🌍 **graham1** played today's **Where in the World** and won **267 fc**, right down to the city!",
     );
     expect(
-      finishText({ game: "geo", name: "Bo", total: 0, cityRight: false }),
+      finishText({ game: "geo", userId: "u1", name: "Bo", total: 0, cityRight: false }),
     ).toBe(
       "🌍 **Bo** played today's **Where in the World** and came away empty-handed.",
     );
     expect(
       finishText({
         game: "weave",
+        userId: "u1",
         name: "Aya",
         guesses: 7,
         fc: 58,
@@ -501,12 +505,45 @@ describe("finishing a game", () => {
     ).toBe(
       "🧵 **Aya** solved today's **Weave**, thread and all, in 7 guesses and won **58 fc**!",
     );
-    expect(finishText({ game: "reel", name: "Fen", frame: 2, fc: 25 })).toBe(
+    expect(finishText({ game: "reel", userId: "u1", name: "Fen", frame: 2, fc: 25 })).toBe(
       "🎬 **Fen** named today's **Reel** on frame 2 and won **25 fc**!",
     );
-    expect(finishText({ game: "gist", name: "Bo", fc: 48, letters: 1 })).toBe(
+    expect(finishText({ game: "gist", userId: "u1", name: "Bo", fc: 48, letters: 1 })).toBe(
       "💡 **Bo** got the gist of today's **Gist** after 1 letter and kept **48 fc**!",
     );
+  });
+
+  it("says an earlier game in brief", () => {
+    expect(
+      finishBrief({ game: "geo", userId: "u1", name: "Bo", total: 214, cityRight: true }),
+    ).toBe("🌍 Where in the World · 214 fc, to the city");
+    expect(
+      finishBrief({ game: "geo", userId: "u1", name: "Bo", total: 0, cityRight: false }),
+    ).toBe("🌍 Where in the World · empty-handed");
+    expect(
+      finishBrief({ game: "weave", userId: "u1", name: "Bo", guesses: 1, fc: 60, thread: true }),
+    ).toBe("🧵 Weave + thread · 1 guess · 60 fc");
+    expect(
+      finishBrief({ game: "reel", userId: "u1", name: "Bo", frame: 3, fc: 20 }),
+    ).toBe("🎬 Reel · frame 3 · 20 fc");
+    expect(
+      finishBrief({ game: "gist", userId: "u1", name: "Bo", fc: 40, letters: 5 }),
+    ).toBe("💡 Gist · 5 letters · 40 fc");
+  });
+
+  it("puts the newest game in full on the card, the earlier ones under it newest first", () => {
+    const text = finishCardText(
+      { game: "gist", userId: "u1", name: "Bo", fc: 48, letters: 1 },
+      [
+        { game: "geo", userId: "u1", name: "Bo", total: 214, cityRight: false },
+        { game: "reel", userId: "u1", name: "Bo", frame: 2, fc: 25 },
+      ],
+    );
+    expect(text.split("\n")).toEqual([
+      "💡 **Bo** got the gist of today's **Gist** after 1 letter and kept **48 fc**!",
+      "-# 🎬 Reel · frame 2 · 25 fc",
+      "-# 🌍 Where in the World · 214 fc",
+    ]);
   });
 });
 
@@ -549,6 +586,22 @@ describe("the Latest section", () => {
     expect(section).not.toContain("Aya");
     // When, as a timestamp Discord keeps relative.
     expect(section).toMatch(/<t:\d+:R>/);
+  });
+
+  it("keeps every finish for the players' cards, empty-handed guesses too, oldest first", () => {
+    const today = {
+      geo: {
+        round: geoRound,
+        guesses: [at(guess("Aya", 214), 5), at(guess("Nil", 0), 50)],
+      },
+      weave: {
+        round: weaveRound,
+        plays: [at(board("Aya", ALL_WORDS, 9, true), 20), at(board("Half", [0, 1], 4), 55)],
+      },
+    } as unknown as Parameters<typeof todaysFinishes>[0];
+    expect(
+      todaysFinishes(today).map(({ finish }) => `${finish.userId} ${finish.game}`),
+    ).toEqual(["Aya geo", "Aya weave", "Nil geo"]);
   });
 
   it("is left out until someone wins", () => {
