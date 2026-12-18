@@ -165,13 +165,21 @@ export const describePlace = async (point: LatLon): Promise<PlaceInfo | null> =>
  * that town - and when Nominatim files the town under a key the address
  * doesn't spell as one ("administrative": "Dubai"), the place's own name
  * stands in, or the guess would have no town to be judged by.
+ *
+ * The same goes a level up. "Oslo, Norway" comes back as a county whose name
+ * is only under `county`, which isn't read as a province (a US county sits
+ * below its state). Without its own name standing in, the guess named a
+ * province with no name, and the city-that-is-a-province rule in `judge.ts`
+ * had nothing to match the town against.
  */
 export const guessPlace = (
   found: Pick<NominatimPlace, "name" | "address" | "addresstype">,
 ): PlaceInfo => {
   const place = placeFromAddress(found.address);
-  if (!place.city && levelOf(found.addresstype) === "city" && found.name)
-    place.city = found.name;
+  const level = levelOf(found.addresstype);
+  if (!place.city && level === "city" && found.name) place.city = found.name;
+  if (!place.province && level === "province" && found.name)
+    place.province = found.name;
   return place;
 };
 

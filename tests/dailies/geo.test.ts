@@ -558,10 +558,45 @@ describe("judging a guess", () => {
     expect(verdict.checks.at(-1)?.outcome).toBe("locked");
   });
 
+  it("counts Oslo, a city that is also a county, as the town", () => {
+    // What the place search returned for "Oslo, Norway" on 2026-12-17: a
+    // county, named only under `county`. The 2026-12-14 round was in Oslo,
+    // and this guess, 2.2 km off, was paid without the town.
+    const oslo = guessPlace({
+      name: "Oslo",
+      addresstype: "county",
+      address: {
+        county: "Oslo",
+        "ISO3166-2-lvl4": "NO-03",
+        country: "Norway",
+        country_code: "no",
+      },
+    });
+    expect(oslo).toMatchObject({ province: "Oslo", provinceCode: "NO-03" });
+    expect(oslo.city).toBeUndefined();
+
+    const spot = {
+      lat: 59.920070073623,
+      lon: 10.702165262784,
+      place: {
+        countryCode: "NO",
+        country: "Norway",
+        provinceCode: "NO-03",
+        city: "Oslo",
+      },
+    };
+    const named = guess(59.9133301, 10.7389701, oslo, "province");
+    expect(judgeGuess(named, spot).total).toBe(MAX_PAY);
+  });
+
   it("counts Tokyo's wards as Tokyo, however far the city's pin is", () => {
     // OpenStreetMap answers "Tokyo, Japan" with the prefecture, 14.5 km from
     // this spot in Suginami, which it files as a town of its own.
-    const japan = { countryCode: "JP", country: "Japan", provinceCode: "JP-13" };
+    const japan = {
+      countryCode: "JP",
+      country: "Japan",
+      provinceCode: "JP-13",
+    };
     const suginami = {
       lat: 35.706168,
       lon: 139.607789,
