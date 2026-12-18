@@ -102,6 +102,7 @@ export const COMMAND_CATEGORIES: Record<string, string> = {
 
   // Minecraft
   "minecraft-server": "Minecraft",
+  "minecraft-restart": "Minecraft",
 
   // Monitoring
   monitor: "Monitoring",

@@ -90,7 +90,7 @@ export type ServerBootResult =
  * `screen -ls` exits non-zero when there are no sessions at all, so the
  * output is what matters rather than the exit code.
  */
-const isScreenSessionAlive = () =>
+export const isScreenSessionAlive = () =>
   new Promise<boolean>((resolve) => {
     exec("screen -ls", (_error, stdout) => {
       resolve(new RegExp(`\\.${SCREEN_SESSION}\\s`).test(stdout));
