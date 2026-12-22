@@ -1231,8 +1231,10 @@ one row each (`itemStore.ts`); the catalogue is `items.ts`.
   (`cardInPlay`), so an ability can't be fitted to a fight already in view; the
   item isn't spent. Also a
   **Mystery Box** that opens into another item. Pack boons include a Collector's
-  Seal (no cards you own), a Set Compass (a set pack at standard odds; it waits
-  for one) and a Lure for each of the biggest series. **Starter boons** bring a
+  Seal (no cards you own), a New Card Lure (about half the pack cards you don't
+  own; tier 1, at three times the weight of the others), a Set Compass (a set
+  pack at standard odds; it waits for one) and a Lure for each of the biggest
+  series. **Starter boons** bring a
   shop ware into the run from the first room (`ware`, found with `wareNamed`):
   Hex Doll, Lucky Coin, Deep Pockets, Second Wind, Echo Stone, Quick Hands.
 - **A piece found is news:** walking out with one, or opening one from a box,

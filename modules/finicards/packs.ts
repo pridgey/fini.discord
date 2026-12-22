@@ -227,6 +227,50 @@ export const pickLegendary = (
   return null;
 };
 
+/**
+ * A pack boon's pick for one slot: a card of the rolled rarity that fits the
+ * boon and isn't in the pack already. Null when the boon has no say in this
+ * slot or nothing fits, and the slot takes the usual draw - a boon narrows
+ * the draw, never past what the pool can pay.
+ */
+export const pickBoonedCard = ({
+  definitions,
+  counts,
+  rarity,
+  held,
+  drawn,
+  boon,
+  random = Math.random,
+}: {
+  definitions: V2CardDefinitionRecord[];
+  counts: Map<string, number>;
+  rarity: CardRarity;
+  /** Definitions the player owns. */
+  held: ReadonlySet<string>;
+  /** Definitions already in this pack. */
+  drawn: ReadonlySet<string>;
+  boon: Pick<OpenPackInput, "freshOnly" | "leanFresh" | "leanSeries">;
+  random?: Random;
+}): V2CardDefinitionRecord | null => {
+  const pickFrom = (pool: V2CardDefinitionRecord[]) => {
+    const open = availableOfRarity(pool, counts, rarity).filter(
+      (definition) => !drawn.has(definition.id ?? ""),
+    );
+    return open.length ? open[Math.floor(random() * open.length)] : null;
+  };
+
+  if (boon.leanSeries && random() < 0.5) {
+    const leaned = pickFrom(
+      definitions.filter((d) => d.series === boon.leanSeries),
+    );
+    if (leaned) return leaned;
+  }
+  if (boon.freshOnly || (boon.leanFresh && random() < 0.5)) {
+    return pickFrom(definitions.filter((d) => !held.has(d.id ?? "")));
+  }
+  return null;
+};
+
 export type OpenPackInput = {
   userId: string;
   serverId: string;
@@ -253,6 +297,8 @@ export type OpenPackInput = {
   uncommonFloor?: boolean;
   /** Only cards the player doesn't own yet, where the pool has any: a pack boon. */
   freshOnly?: boolean;
+  /** About half the cards ones the player doesn't own yet: a pack boon. */
+  leanFresh?: boolean;
   /** About half the cards from this series, where it has any: a pack boon. */
   leanSeries?: string;
   random?: Random;
@@ -340,31 +386,7 @@ export const openPack = async (
     legendarySlot = (legendarySlot + 1) % rarities.length;
   }
 
-  // A pack boon can narrow the draw, never past what the pool can pay: a card
-  // of the rolled rarity that fits, or the usual draw when there's none.
   const drawn = new Set<string>();
-  const exact = (pool: V2CardDefinitionRecord[], rarity: CardRarity) => {
-    const open = availableOfRarity(pool, counts, rarity).filter(
-      (definition) => !drawn.has(definition.id ?? ""),
-    );
-    return open.length ? open[Math.floor(random() * open.length)] : null;
-  };
-  const boonedCard = (rarity: CardRarity): V2CardDefinitionRecord | null => {
-    if (input.leanSeries && random() < 0.5) {
-      const leaned = exact(
-        definitions.filter((d) => d.series === input.leanSeries),
-        rarity,
-      );
-      if (leaned) return leaned;
-    }
-    if (input.freshOnly) {
-      return exact(
-        definitions.filter((d) => !held.has(d.id ?? "")),
-        rarity,
-      );
-    }
-    return null;
-  };
 
   for (const [slot, rarity] of rarities.entries()) {
     const pickedLegendary =
@@ -376,7 +398,15 @@ export const openPack = async (
       ? pickedLegendary.definition
       : slot === secretSlot
         ? secretArts[Math.floor(random() * secretArts.length)]
-        : boonedCard(rarity) ?? selectCard(definitions, counts, rarity, random);
+        : (pickBoonedCard({
+              definitions,
+              counts,
+              rarity,
+              held,
+              drawn,
+              boon: input,
+              random,
+            }) ?? selectCard(definitions, counts, rarity, random));
 
     if (!definition) {
       shortfall += 1;

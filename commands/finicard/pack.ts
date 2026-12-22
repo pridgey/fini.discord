@@ -180,6 +180,7 @@ export const openPackFor = async (
         ...(boost.foilChance ? { foilChance: boost.foilChance } : {}),
         ...(boost.uncommonFloor ? { uncommonFloor: true } : {}),
         ...(boost.freshOnly ? { freshOnly: true } : {}),
+        ...(boost.leanFresh ? { leanFresh: true } : {}),
         ...(boost.leanSeries ? { leanSeries: boost.leanSeries } : {}),
         ...(boost.odds
           ? { odds: boost.odds(set ? SET_PACK_ODDS : PACK_ODDS) }

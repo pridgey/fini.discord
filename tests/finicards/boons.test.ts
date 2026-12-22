@@ -6,11 +6,12 @@ import {
   doorSight,
   modsOf,
 } from "../../modules/finicards/dungeon";
-import { ITEMS, piecesOf } from "../../modules/finicards/items";
+import { ITEMS, piecesOf, rollItem } from "../../modules/finicards/items";
 import {
   FOIL_CHANCE,
   PACK_ODDS,
   PACK_SIZE,
+  pickBoonedCard,
   SET_PACK_ODDS,
   withUncommonFloor,
 } from "../../modules/finicards/packs";
@@ -20,7 +21,10 @@ import {
   buildSummonNotice,
 } from "../../modules/finicards/ui/summonMessage";
 import type { BattleCard } from "../../modules/finicards/types";
-import type { V2ItemRecord } from "../../types/PocketbaseTablesV2";
+import type {
+  V2CardDefinitionRecord,
+  V2ItemRecord,
+} from "../../types/PocketbaseTablesV2";
 
 const row = (item: string, active = false, id = item): V2ItemRecord => ({
   id,
@@ -59,6 +63,52 @@ describe("pack boons", () => {
     ]);
     const mixed = ["common", "full_art", "common"] as const;
     expect(withUncommonFloor([...mixed], () => 0)).toEqual([...mixed]);
+  });
+});
+
+describe("the New Card Lure", () => {
+  const card = (id: string) =>
+    ({ id, rarity: "common", population: 0 }) as V2CardDefinitionRecord;
+  const pick = (
+    rolls: number[],
+    held: string[],
+    drawn: string[] = [],
+    boon = PACK_BOONS.boon_lean_fresh,
+  ) =>
+    pickBoonedCard({
+      definitions: ["a", "b", "c"].map(card),
+      counts: new Map(),
+      rarity: "common",
+      held: new Set(held),
+      drawn: new Set(drawn),
+      boon,
+      random: () => rolls.shift() ?? 0,
+    })?.id;
+
+  it("gives a card the player doesn't own on half the slots, and has no say in the rest", () => {
+    expect(pick([0.49, 0], ["a"])).toBe("b");
+    expect(pick([0.5, 0], ["a"])).toBeUndefined();
+    // The Seal has a say in every slot.
+    expect(pick([0], ["a"], [], PACK_BOONS.boon_fresh_pack)).toBe("b");
+  });
+
+  it("leaves the usual draw to it when nothing new is left", () => {
+    expect(pick([0, 0], ["a", "b", "c"])).toBeUndefined();
+    expect(pick([0, 0], ["a"], ["b", "c"])).toBeUndefined();
+  });
+
+  it("drops from the first item rooms, three times as often as another tier 1 pack boon", () => {
+    let seed = 7;
+    const random = () =>
+      ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const counts: Record<string, number> = {};
+    for (let i = 0; i < 40000; i++) {
+      const key = rollItem(15, new Set(), random);
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    const ratio = counts.boon_lean_fresh / counts.boon_foil;
+    expect(ratio).toBeGreaterThan(2.5);
+    expect(ratio).toBeLessThan(3.5);
   });
 });
 

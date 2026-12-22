@@ -252,6 +252,17 @@ export const ITEMS: ItemDefinition[] = [
       "Your next pack holds no card you already own, as far as the pool allows.",
   },
   {
+    key: "boon_lean_fresh",
+    name: "New Card Lure",
+    kind: "pack_boon",
+    tier: 1,
+    emoji: "🎣",
+    blurb:
+      "Your next pack leans toward cards you don't own: about half of it is new to you, where there are any left.",
+    // The likeliest of the tier 1 pack boons.
+    weight: 3,
+  },
+  {
     key: "boon_set_compass",
     name: "Set Compass",
     kind: "pack_boon",

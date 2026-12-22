@@ -18,6 +18,7 @@ export type PackBoon = {
   size?: number;
   uncommonFloor?: boolean;
   freshOnly?: boolean;
+  leanFresh?: boolean;
   leanSeries?: string;
   /** Only a set pack spends it: it draws at a standard pack's odds. */
   setPackOnly?: boolean;
@@ -39,6 +40,8 @@ export const PACK_BOONS: Record<string, PackBoon> = {
     }),
   },
   boon_fresh_pack: { freshOnly: true },
+  // The Seal's common cousin: about half the pack.
+  boon_lean_fresh: { leanFresh: true },
   // A set pack at a standard pack's odds, in place of its leaner ones.
   boon_set_compass: { setPackOnly: true, odds: () => PACK_ODDS },
   // One per big series: about half the pack from it.
