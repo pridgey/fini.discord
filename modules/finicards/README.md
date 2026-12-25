@@ -1126,6 +1126,10 @@ its tier:
 | uncommon | `card-uncommon`, prints `U` | `card-uncommon-foil` (holo border), prints `FU` |
 | full_art | `card-special` (prism), prints `FA` | `card-special`, prints `FFA` |
 
+An alt art of a full-art or Secret Art gets `card-full-alt`: the same frame with
+the series, tags and ability text left off, and the ability's name beside the
+card's. The messages that show one card say what the ability does instead.
+
 A Secret Art prints `SA` (`FSA` in foil), a Summoned card `SU` (`FSU`) and a Legendary `L1`-`L4` in the same corner, both on
 the full-art frame.
 

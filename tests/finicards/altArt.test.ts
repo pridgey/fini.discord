@@ -3,6 +3,7 @@ import { buildCardSvg } from "../../modules/finicards/cardArt/generateCardImage"
 import { toBattleCard } from "../../modules/finicards/cardStore";
 import { numberSets } from "../../modules/finicards/setNumbers";
 import type { BattleCard } from "../../modules/finicards/types";
+import { buildCardMessage } from "../../modules/finicards/ui/cardMessage";
 import { rarityLabel } from "../../modules/finicards/ui/theme";
 import type { V2CardDefinitionRecord } from "../../types/PocketbaseTablesV2";
 
@@ -76,6 +77,52 @@ describe("alt arts", () => {
     expect(await buildCardSvg(legendary, { withoutArt: true })).toContain(
       ">L3</text>",
     );
+  });
+
+  it("keep the text off a full-art's picture: name and ability on one line", async () => {
+    const alt = await buildCardSvg(
+      { ...cardOf({ alt_art: true, tags: ["mage"] }), keyword: "vanguard" },
+      { withoutArt: true },
+    );
+    expect(alt).toMatch(/>Ren Kasugai<tspan id="ability"[^>]*>Vanguard</);
+    for (const gone of ["BEACON", "MAGE", "+3 to type stat"])
+      expect(alt).not.toContain(gone);
+    // No placeholder left unfilled.
+    expect(alt).not.toMatch(/\{[a-z_]+\}/);
+
+    // A common's text sits under its picture already, so its alt keeps it.
+    expect(await printed({ alt_art: true, rarity: "common" })).toContain(
+      "BEACON",
+    );
+  });
+
+  it("have their ability explained in the message, since the card doesn't", async () => {
+    const said = async (alt_art: boolean) =>
+      JSON.stringify(
+        (
+          await buildCardMessage({
+            ...cardOf({ alt_art }),
+            keyword: "vanguard",
+          })
+        )?.components,
+      );
+    expect(await said(true)).toContain("**Vanguard** — +3 to type stat");
+    expect(await said(false)).not.toContain("+3 to type stat");
+  });
+
+  it("fit the longest names by setting them smaller, then cutting them", async () => {
+    const svg = await buildCardSvg(
+      {
+        ...cardOf({
+          alt_art: true,
+          card_name: "Mistress of the Winter Constellations",
+        }),
+        keyword: "vanguard",
+      },
+      { withoutArt: true },
+    );
+    expect(svg).toMatch(/id="name"[^>]*font-size="12"/);
+    expect(svg).toContain(">Vanguard</tspan>");
   });
 
   it("are named as alts in messages", () => {

@@ -187,6 +187,17 @@ export type TemplateLayout = {
    * face. Without it the credit is fitted by estimated width instead.
    */
   artistChars?: number;
+  /**
+   * A frame that keeps out of its art's way: the name and the ability's name
+   * share one line, `{name_line}`, and the series, tags and ability text are
+   * left off. The name is set smaller, to its `minSize`, to make them fit.
+   */
+  nameLine?: {
+    x: number;
+    y: number;
+    gap: number;
+    ability: { size: number; opacity: number };
+  };
   /** Widest the series label in the header may be. */
   factionMaxWidth: number;
   /** The header label's type, for measuring it. Defaults to the first set's. */
@@ -456,12 +467,21 @@ const SPECIAL: TemplateLayout = {
   },
 };
 
+/** A full-art alt art's frame: the full-art's, with its text out of the way. */
+const FULL_ALT: TemplateLayout = {
+  ...SPECIAL,
+  file: "card-full-alt.svg",
+  name: { size: 17, maxWidth: 278, bold: true, minSize: 12, widen: 1.2 },
+  nameLine: { x: 20, y: 371, gap: 7, ability: { size: 9, opacity: 0.8 } },
+};
+
 export const LAYOUTS = {
   common: COMMON,
   uncommon: UNCOMMON,
   rare: RARE,
   double_rare: DOUBLE_RARE,
   special: SPECIAL,
+  full_alt: FULL_ALT,
 } as const;
 
 export type LayoutName = keyof typeof LAYOUTS;
@@ -476,13 +496,17 @@ export type LayoutName = keyof typeof LAYOUTS;
  * stat, which is exactly what the doc wants foil to be.
  *
  * Full-arts already use the top frame, so foil changes only their code: `FFA`.
+ * An alt art of one has its own frame, with less text over the picture.
  */
 export const layoutFor = (
   rarity: CardRarity,
   foil: boolean,
+  alt = false,
 ): TemplateLayout => {
-  if (rarity === "full_art")
-    return foil ? { ...LAYOUTS.special, rarityCode: "FFA" } : LAYOUTS.special;
+  if (rarity === "full_art") {
+    const layout = alt ? LAYOUTS.full_alt : LAYOUTS.special;
+    return foil ? { ...layout, rarityCode: "FFA" } : layout;
+  }
   // Summoned cards borrow the full-art frame, printed SU, until they have
   // a template of their own.
   if (rarity === "summoned")

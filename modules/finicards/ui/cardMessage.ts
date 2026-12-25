@@ -72,6 +72,7 @@ export const buildCardMessage = async (
         [
           `**${card.name}**${card.foil ? " ✨ foil" : ""} · ${rarityLabel(card)} · ${TYPE_NAME[card.type]} ${card.stats[card.type]}`,
           `-# \`${statLine(card)}\` power/wit/heart${keyword ? ` · ${keyword.name}` : ""} · id \`${card.instanceId}\``,
+          ...unprintedAbility(card),
         ].join("\n"),
       ),
     );
@@ -249,6 +250,17 @@ export const PACK_BUTTON = {
   again: "v2pack-again",
 } as const;
 
+/**
+ * What the card's ability does, for a full-art alt art: its frame prints only
+ * the ability's name, so the message has to say the rest.
+ */
+const unprintedAbility = (card: BattleCard): string[] => {
+  const keyword = findKeyword(card.keyword);
+  return keyword && card.altArt && card.rarity === "full_art"
+    ? [`-# **${keyword.name}** — ${keyword.description}`]
+    : [];
+};
+
 /** What a pull is, where it is anything more than its rarity. */
 const specialMark = (card: BattleCard): string =>
   card.legendary
@@ -384,6 +396,7 @@ export const buildPackCardMessage = (input: {
             card.legendary ? " · 👑" : card.secretArt ? " · 🌟" : ""
           }`,
           `-# \`${statLine(card)}\` power/wit/heart${keyword ? ` · ${keyword.name}` : ""} · id \`${card.instanceId}\``,
+          ...unprintedAbility(card),
         ].join("\n"),
       ),
     )

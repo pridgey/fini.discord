@@ -418,6 +418,36 @@ export const limitedLabel = (card: BattleCard): string => {
 };
 
 /**
+ * The name with the ability's name small beside it, for a frame that sets them
+ * on one line. They are one run of text, so the gap holds at any name's width.
+ */
+const nameLine = (
+  layout: TemplateLayout,
+  name: string,
+  ability: string,
+): string => {
+  const line = layout.nameLine;
+  if (!line) return "";
+  const widen = layout.name.widen ?? 1;
+  // Measured in the estimator's widths, so the line is narrowed to match.
+  const room =
+    (layout.name.maxWidth - (ability ? line.gap : 0)) / widen -
+    (ability ? estimateWidth(ability, line.ability.size, 0, true) : 0);
+  let size = layout.name.size;
+  while (
+    size > (layout.name.minSize ?? size) &&
+    estimateWidth(name, size, 0, true) > room
+  )
+    size -= 0.5;
+  const shown = truncateToWidth(name, room, { fontSize: size, bold: true });
+  return `<text id="name" x="${line.x}" y="${line.y}" font-size="${size}" font-weight="800" font-style="italic" fill="#ffffff">${escapeXml(shown)}${
+    ability
+      ? `<tspan id="ability" dx="${line.gap}" font-size="${line.ability.size}" font-style="normal" font-weight="700" fill-opacity="${line.ability.opacity}">${escapeXml(ability)}</tspan>`
+      : ""
+  }</text>`;
+};
+
+/**
  * Builds the finished SVG for a card. Exported separately from the PNG render so
  * tests can assert on the markup without paying for rasterisation.
  */
@@ -425,7 +455,7 @@ export const buildCardSvg = async (
   card: BattleCard,
   options: RenderCardOptions = {},
 ): Promise<string> => {
-  const frame = layoutFor(card.rarity, card.foil);
+  const frame = layoutFor(card.rarity, card.foil, card.altArt);
   const name = fitName(card.name, frame.name);
   // Where the text sits straight under the art, a second line of name takes
   // its room from the bottom of the art window.
@@ -470,6 +500,7 @@ export const buildCardSvg = async (
 
     card_name: name.markup,
     name_size: String(name.size),
+    name_line: nameLine(layout, card.name, keyword?.name ?? ""),
     art_h: String(layout.art.h),
     art_edge_h: String(layout.art.h - 1),
     // The text panel reaches up to take in a name's second line.
