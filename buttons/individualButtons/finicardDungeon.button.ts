@@ -14,6 +14,9 @@ export const namespace = "v2_dungeon";
 const parseAction = (raw: string): DungeonAction | null => {
   if (raw === "retreat" || raw === "leave") return { kind: raw };
 
+  if (raw === "next" || raw === "skip")
+    return { kind: "scene", skip: raw === "skip" };
+
   const index = Number.parseInt(raw.slice(1), 10);
   if (!Number.isInteger(index) || index < 0) return null;
 

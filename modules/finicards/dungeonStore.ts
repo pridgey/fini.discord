@@ -2,15 +2,21 @@ import type {
   V2DeckRecord,
   V2DungeonRunRecord,
   V2DungeonRunState,
+  V2UserCardRecord,
 } from "../../types/PocketbaseTablesV2";
 import { pb } from "../../utilities/pocketbase";
-import { getCardDefinitions, loadLineupByIds } from "./cardStore";
+import {
+  V2_USER_CARD,
+  getCardDefinitions,
+  loadLineupByIds,
+} from "./cardStore";
 import { getDeck, loadDeck, unplayableReason } from "./decks";
 import { dealHandFromDeck } from "./draw";
 import { summariseRun } from "./dungeonStats";
 import {
   DUNGEON,
   DungeonRuleError,
+  advanceScene,
   buyOffer,
   chooseDoor,
   createRun,
@@ -25,10 +31,18 @@ import {
   type Tonic,
   redealHand,
   skipEvent,
+  takeOver,
   type DungeonState,
   type RoomSource,
 } from "./dungeon";
 import type { BattleCard } from "./types";
+import {
+  HOLIDAY,
+  HOLIDAY_SCRIPTS,
+  holidayOn,
+  pickHolidayCard,
+  sceneLines,
+} from "./holiday";
 import { activeBoon, piecesTaken, spendItem } from "./itemStore";
 import { withDungeonBoon, withDungeonKey } from "./boons";
 
@@ -157,6 +171,49 @@ const roomSource = async (run?: V2DungeonRunRecord): Promise<RoomSource> => {
   };
 };
 
+/** Tries at the takeover before the run gets the boss that was there. */
+const GUEST_TRIES = 3;
+
+/**
+ * Hands the floor to a Christmas card, when the run has just walked onto the
+ * floor they take over and they're still around (`holiday.ts`). A run only
+ * gets one go at it, so a failed read is tried again; if it keeps failing the
+ * boss that was there stays, and the run is never stuck for the event.
+ */
+const withHolidayGuest = async (
+  run: V2DungeonRunRecord,
+  state: DungeonState,
+): Promise<DungeonState> => {
+  if (state.depth !== HOLIDAY.floor || !holidayOn()) return state;
+  for (let attempt = 1; attempt <= GUEST_TRIES; attempt++) {
+    try {
+      // One after the other: the client cancels a read that matches one
+      // still in flight, and both of these read the card pool.
+      const source = await roomSource(run);
+      const definitions = await getCardDefinitions({ includeInactive: true });
+      const copies = await pb
+        .collection<V2UserCardRecord>(V2_USER_CARD)
+        .getFullList({
+          filter: pb.filter("user_id = {:user} && server_id = {:server}", {
+            user: run.user_id,
+            server: run.server_id,
+          }),
+          fields: "card",
+          requestKey: null,
+        });
+      const guest = pickHolidayCard(
+        definitions.filter(
+          (row) => !!HOLIDAY_SCRIPTS[row.id ?? ""] && !!row.art,
+        ),
+        new Set(copies.map((copy) => copy.card)),
+      );
+      return guest ? takeOver(state, enemyCard(guest), source) : state;
+    } catch (error) {
+      console.error(`The Christmas takeover failed (try ${attempt}):`, error);
+    }
+  }
+  return state;
+};
 
 /** Resolves a pending redraw: deals from the run's deck and says who swapped. */
 const applyRedraw = async (
@@ -286,7 +343,9 @@ export type DungeonAction =
   /** Spend a strong coffee on the resting card at this index of the hand. */
   | { kind: "wake"; handIndex: number }
   /** Ready a tonic for the next card played into this fight, or null to put it back. */
-  | { kind: "tonic"; tonic: Tonic | null };
+  | { kind: "tonic"; tonic: Tonic | null }
+  /** The next line of a scene, or straight to its end. */
+  | { kind: "scene"; skip: boolean };
 
 export type ActionOutcome =
   { ok: false; reason: string } | { ok: true; run: V2DungeonRunRecord };
@@ -336,13 +395,30 @@ export const act = async (
     };
   };
 
+  if (state.scene && action.kind !== "scene") {
+    return { ok: false, reason: "Finish the scene first." };
+  }
+
   try {
     switch (action.kind) {
+      case "scene":
+        return await save(
+          advanceScene(
+            state,
+            state.scene
+              ? sceneLines(state.scene.card, state.scene.part).length
+              : 0,
+            action.skip,
+          ),
+        );
+
       case "retreat":
         return await save({ ...state, step: state.step + 1 }, "retreated");
 
       case "door":
-        return await save(chooseDoor(state, action.index));
+        return await save(
+          await withHolidayGuest(run, chooseDoor(state, action.index)),
+        );
 
       case "buy":
         return await save(buyOffer(state, action.index, await roomSource(run)));

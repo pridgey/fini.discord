@@ -651,6 +651,23 @@ The `/finicard import` command that first filled the pool has been removed:
 the pool is kept in the card manager, and writing the v1 conversion over it
 would undo every card edited since.
 
+## Holiday takeovers
+
+Until midnight in Denver as January 1, 2027 begins, the boss of floor 20 is
+replaced by one of five Christmas alt arts. It happens as the run walks in, so
+the doors on 19 give nothing away: a short visual novel scene plays (`Next`,
+`Skip`), then the fight, at a boss's usual strength. Beating it wins that card
+in place of the boss's usual drop, banked like one; a ward or a fall doesn't.
+The run goes on to 21 as normal. A player meets the cards they don't have first.
+
+`holiday.ts` holds everything about the event: the cards, their lines, how each
+shot is framed, the floor and the end. `takeOver` and `advanceScene` in
+`dungeon.ts` are the engine's side and know nothing of Christmas, and
+`cardArt/visualNovel.ts` draws the scenes. The cards are inactive and in no set.
+
+`scripts/finicards/give-keys.ts <giveaway>` gives every member of every server a
+Dungeon Key, once per giveaway.
+
 ## Dungeon history
 
 Every run is kept after it ends. When one is settled its numbers are written to

@@ -14,12 +14,14 @@ import {
   DUNGEON_CLASH_FILE,
   DUNGEON_SCENE_FILE,
   DUNGEON_SUMMARY_FILE,
+  VISUAL_NOVEL_FILE,
   cardImageName,
   renderCardImage,
   renderDungeonClash,
   renderDungeonScene,
   renderDungeonSummary,
   renderHandStrip,
+  renderVisualNovel,
 } from "../cardArt";
 import {
   DUNGEON,
@@ -48,6 +50,7 @@ import {
   type Tonic,
 } from "../dungeon";
 import { cardLabel } from "../lineupPicker";
+import { sceneLines } from "../holiday";
 import { itemByKey } from "../items";
 import { CARD_EMOJI, TYPE_EMOJI } from "../rules";
 import type { BattleCard, Side } from "../types";
@@ -144,6 +147,8 @@ export type BuiltDungeonMessage = {
 export type DungeonImages = {
   scene: Buffer | null;
   hand: Buffer | null;
+  /** The line of a guest's scene that's playing, in place of the room. */
+  story?: Buffer | null;
   /** The fight the last click played, art and all. Null shows it as text. */
   clash?: Buffer | null;
   /** The run's numbers and path. Finished runs only. */
@@ -163,6 +168,7 @@ const DUNGEON_HAND_WIDTH = 1800;
 const DUNGEON_NAME = "The dungeon";
 const SHOP_ACCENT = 0xffd166;
 const EVENT_ACCENT = 0xb18cff;
+const STORY_ACCENT = 0xd64545;
 
 const plural = (count: number, word: string, many = `${word}s`): string =>
   `${count} ${count === 1 ? word : many}`;
@@ -219,6 +225,29 @@ const renderClash = async (
   });
 };
 
+/**
+ * The line of a guest's scene the run is on. Null when none is playing - or
+ * its script is gone, so a run can't be left waiting on a scene with no lines.
+ */
+const storyOf = (progress: DungeonState) => {
+  const { scene, room } = progress;
+  if (!scene) return null;
+  const lines = sceneLines(scene.card, scene.part);
+  const line = lines[scene.at];
+  return {
+    line: line ?? { who: null, text: "The room goes quiet." },
+    at: scene.at,
+    of: Math.max(lines.length, 1),
+    part: scene.part,
+    // Its card is the enemy it's standing in the room as, beaten or not.
+    card: room.kind === "fight" ? room.enemy : null,
+  };
+};
+
+/** Whether the last click is still news: past a scene's first line it isn't. */
+const recapShown = (progress: DungeonState): boolean =>
+  !progress.scene || progress.scene.at === 0;
+
 /** Renders whatever images the run's current state shows. */
 export const buildDungeonMessage = async (
   input: DungeonMessageInput,
@@ -250,6 +279,20 @@ export const buildDungeonMessage = async (
     });
   }
 
+  const story = storyOf(input.progress);
+  if (story) {
+    const [clash, image] = await Promise.all([
+      recapShown(input.progress) ? renderClash(input) : null,
+      story.card ? renderVisualNovel({ ...story, card: story.card }) : null,
+    ]);
+    return composeDungeonMessage(input, {
+      scene: null,
+      hand: null,
+      clash,
+      story: image,
+    });
+  }
+
   const hand = handView(input);
   const [clash, scene, strip] = await Promise.all([
     renderClash(input),
@@ -269,12 +312,14 @@ export const buildDungeonMessage = async (
 };
 
 const lootLine = (progress: DungeonState): string | null => {
-  if (progress.loot.length === 0) return null;
+  const gifts = progress.gifts?.length ?? 0;
+  if (progress.loot.length === 0 && gifts === 0) return null;
   const fullArts = progress.loot.filter(
     (rarity) => rarity === "full_art",
   ).length;
   const uncommons = progress.loot.length - fullArts;
   return `${CARD_EMOJI} ${[
+    ...(gifts > 0 ? ["🎁 a Christmas card"] : []),
     ...(uncommons > 0 ? [`${uncommons} uncommon`] : []),
     ...(fullArts > 0 ? [`${fullArts} full-art`] : []),
   ].join(" + ")} banked`;
@@ -552,7 +597,7 @@ export const composeDungeonMessage = (
   // The fight is the image when there is one, with what keywords did under
   // it; the text round is its fallback.
   const clashFiles: AttachmentBuilder[] = [];
-  if (progress.recap && state !== "retreated") {
+  if (progress.recap && state !== "retreated" && recapShown(progress)) {
     const { round, lines } = progress.recap;
     if (round && images.clash)
       clashFiles.push(
@@ -593,7 +638,7 @@ export const composeDungeonMessage = (
             rewardLine(input.reward, state),
             ...(input.reward?.cards ?? []).map(
               (card) =>
-                `${CARD_EMOJI} **Boss drop:** ${cardLine(card)} · \`${card.instanceId}\``,
+                `${progress.gifts?.includes(card.definitionId) ? "🎁 **Christmas card:**" : `${CARD_EMOJI} **Boss drop:**`} ${cardLine(card)} · \`${card.instanceId}\``,
             ),
             ...(input.reward?.items?.length
               ? [
@@ -698,6 +743,41 @@ export const composeDungeonMessage = (
     }
   };
 
+  /* ----------------------------------------------- a guest's scene, alone -- */
+  const story = storyOf(progress);
+  if (story) {
+    const { line, at, of, part } = story;
+    const said = line.who ? `**${line.who}:** ${line.text}` : `_${line.text}_`;
+    const block = new ContainerBuilder().setAccentColor(STORY_ACCENT);
+    gallery(
+      block,
+      images.story ?? null,
+      VISUAL_NOVEL_FILE,
+      line.who ? `${line.who}: ${line.text}` : line.text,
+      [said],
+    );
+    const last = at + 1 >= of;
+    buttonRows(block, [
+      new ButtonBuilder()
+        .setCustomId(id("next"))
+        .setLabel(!last ? "Next" : part === "intro" ? "Fight!" : "Take the card")
+        .setStyle(last ? ButtonStyle.Success : ButtonStyle.Primary),
+      ...(last
+        ? []
+        : [
+            new ButtonBuilder()
+              .setCustomId(id("skip"))
+              .setLabel("Skip")
+              .setStyle(ButtonStyle.Secondary),
+          ]),
+    ]);
+    return {
+      components: [header, block],
+      files,
+      flags: [MessageFlags.IsComponentsV2],
+    };
+  }
+
   /* ------------------------------------------------- the room, or doors -- */
   const scene = new ContainerBuilder();
 
@@ -765,6 +845,11 @@ export const composeDungeonMessage = (
               ...(room.preview
                 ? [
                     `👀 **A sneak peek** — ${room.enemy.name.replace(/^Sudden /, "")} is from ${room.enemy.set ? `Set ${room.enemy.set}` : "a set"}, which isn't out yet.`,
+                  ]
+                : []),
+              ...(room.guest
+                ? [
+                    `🎄 **${room.enemy.name} has taken over this floor.** Win the fight and this Christmas card is yours.`,
                   ]
                 : []),
               ...enemyAbilityLines(progress, weakenedEnemy(room.enemy, mods)),

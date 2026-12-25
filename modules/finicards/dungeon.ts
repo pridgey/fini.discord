@@ -431,6 +431,11 @@ export type FightRoom = {
   geld: number;
   /** The enemy is a sneak peek at a card from a set not out yet. */
   preview?: boolean;
+  /**
+   * A guest boss that took the floor over (`takeOver`), by its card's
+   * definition id. Beating it wins that card in place of the usual drop.
+   */
+  guest?: string;
 };
 
 export type ShopOffer = {
@@ -550,6 +555,13 @@ export type DungeonState = {
    * banked: granted when the run ends, however it ends.
    */
   loot: CardRarity[];
+  /** Guest bosses' cards won, by definition id. Banked like `loot`. */
+  gifts?: string[];
+  /**
+   * A guest boss's scene, playing over the run: which card's, which part, and
+   * the line it's on. Nothing else can be done until it's clicked through.
+   */
+  scene?: { card: string; part: "intro" | "beaten"; at: number };
   /** The current three-fight keyword match. */
   leg: { rounds: RoundResult[]; states: Record<Side, SideState> };
   /** Legs finished or cut short. Absent on runs from before it was kept. */
@@ -1976,6 +1988,7 @@ const begin = <K extends Room["kind"]>(
   state: DungeonState,
   kind: K,
 ): DungeonState & { room: Extract<Room, { kind: K }> } => {
+  if (state.scene) refuse("Finish the scene first.");
   if (state.phase !== "room" || state.room.kind !== kind) {
     refuse("That isn't something you can do in this room.");
   }
@@ -2153,14 +2166,22 @@ export const playFight = (
     if (next.room.tier === "boss") {
       next.bossesWon += 1;
       const random = source.random ?? Math.random;
-      const rarity: CardRarity =
-        random() * 100 < bossFullArtChance(next.bossesWon, config)
-          ? "full_art"
-          : "uncommon";
-      next.loot.push(rarity);
-      lines.push(
-        `${CARD_EMOJI} The boss drops ${rarity === "full_art" ? "a **full-art** card" : "an **uncommon** card"}, banked: it's yours when the run ends, however it ends.`,
-      );
+      if (next.room.guest) {
+        next.gifts = [...(next.gifts ?? []), next.room.guest];
+        next.scene = { card: next.room.guest, part: "beaten", at: 0 };
+        lines.push(
+          `🎁 You win **${next.room.enemy.name}'s own card**, banked: it's yours when the run ends, however it ends.`,
+        );
+      } else {
+        const rarity: CardRarity =
+          random() * 100 < bossFullArtChance(next.bossesWon, config)
+            ? "full_art"
+            : "uncommon";
+        next.loot.push(rarity);
+        lines.push(
+          `${CARD_EMOJI} The boss drops ${rarity === "full_art" ? "a **full-art** card" : "an **uncommon** card"}, banked: it's yours when the run ends, however it ends.`,
+        );
+      }
 
       // Rolled only from the depth items can drop at, so shallower runs
       // draw exactly the dice they always did.
@@ -2443,6 +2464,7 @@ export const chooseDoor = (
   state: DungeonState,
   index: number,
 ): DungeonState => {
+  if (state.scene) refuse("Finish the scene first.");
   if (state.phase !== "doors") refuse("There are no doors to pick yet.");
   const room = state.doors[index];
   if (!room) refuse("That door isn't there.");
@@ -2467,6 +2489,53 @@ export const chooseDoor = (
         ? [{ ...buff, rooms: buff.rooms - 1 }]
         : [],
   );
+  return next;
+};
+
+/**
+ * A guest takes over the room the run just walked into: `card` stands in for
+ * whoever was there, as strong as any boss at this depth, and its scene plays
+ * first.
+ */
+export const takeOver = (
+  state: DungeonState,
+  card: BattleCard,
+  source: RoomSource,
+  config: DungeonConfig = DUNGEON,
+): DungeonState => {
+  const next = structuredClone(state);
+  const { preview: _, ...fight } = generateFight(
+    next.depth,
+    "boss",
+    source,
+    [],
+    config,
+    card,
+  );
+  next.room = {
+    ...fight,
+    // Under its own name: it's here as itself.
+    enemy: { ...fight.enemy, name: card.name },
+    guest: card.definitionId,
+  };
+  const node = next.path.at(-1);
+  if (node) node.room = tagOf(next.room);
+  next.scene = { card: card.definitionId, part: "intro", at: 0 };
+  return next;
+};
+
+/** Moves a scene of `length` lines on by one, or to its end. */
+export const advanceScene = (
+  state: DungeonState,
+  length: number,
+  skip = false,
+): DungeonState => {
+  if (!state.scene) refuse("There's no scene playing.");
+  const next = structuredClone(state);
+  next.step += 1;
+  const at = state.scene!.at + 1;
+  if (skip || at >= length) delete next.scene;
+  else next.scene = { ...state.scene!, at };
   return next;
 };
 

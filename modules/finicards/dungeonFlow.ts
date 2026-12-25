@@ -83,6 +83,39 @@ const grantLoot = async (
 };
 
 /**
+ * Grants the guest bosses' cards a run won. They're inactive, so they are
+ * looked up past the pool, and given whatever else is out there: the player
+ * was shown the card they were fighting for.
+ */
+const grantGifts = async (
+  run: V2DungeonRunRecord,
+  party: WagerParty,
+  gifts: string[],
+): Promise<BattleCard[]> => {
+  if (gifts.length === 0) return [];
+  const definitions = await getCardDefinitions({ includeInactive: true });
+  const cards: BattleCard[] = [];
+  for (const id of gifts) {
+    const definition = definitions.find((row) => row.id === id);
+    if (!definition) {
+      console.error(`Run ${run.id} won card ${id}, which no longer exists`);
+      continue;
+    }
+    const record = await grantCard({
+      userId: run.user_id,
+      serverId: run.server_id,
+      identifier: `${party.username}-${party.servername}`,
+      definitionId: id,
+      foil: Math.random() < FOIL_CHANCE,
+      keyword: rollCopyKeyword(definition.rarity),
+      acquiredFrom: "dungeon",
+    });
+    cards.push(toBattleCard({ ...record, definition }));
+  }
+  return cards;
+};
+
+/**
  * Grants the items a run walked out with. A collection piece someone else
  * claimed while this run carried it - one of each per server - becomes a boon
  * of the same tier, so walking out with it is never for nothing.
@@ -117,7 +150,11 @@ export const settleRun = async (
 
   const progress = stateOf(run);
   const payout = payoutFor(progress?.geld ?? 0, run.state === "failed");
-  const cards = await grantLoot(run, party, progress?.loot ?? []);
+  // Guests' cards first, so they lead the summary.
+  const cards = [
+    ...(await grantGifts(run, party, progress?.gifts ?? [])),
+    ...(await grantLoot(run, party, progress?.loot ?? [])),
+  ];
   const carried = progress?.items ?? [];
   const fell = run.state === "failed";
   const items = fell ? [] : await grantCarried(run, carried);
