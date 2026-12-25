@@ -220,6 +220,7 @@ export const toBattleCard = (owned: OwnedCard): BattleCard => ({
   artist: owned.definition.artist ?? "",
   legendary: owned.legendary ?? "",
   secretArt: !!owned.definition.secret_art,
+  altArt: !!owned.definition.alt_art,
   // A Legendary is the only one of its card with its animation on its server.
   population: owned.legendary ? 1 : (owned.definition.population ?? 0),
   serial: owned.legendary ? 1 : (owned.serial ?? 0),

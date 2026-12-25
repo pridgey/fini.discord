@@ -72,6 +72,12 @@ export type V2CardDefinitionRecord = {
    * full-art slot, and printed `SA`.
    */
   secret_art?: boolean;
+  /**
+   * An alt art: another card of a character at a rarity it already has, with
+   * its own art, stats and active flag. Printed with an `A` after its
+   * rarity code: `FAA`.
+   */
+  alt_art?: boolean;
   /** Pulled from packs only while true. Lets you park cards without deleting. */
   active: boolean;
   created?: string;

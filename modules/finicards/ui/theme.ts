@@ -169,9 +169,7 @@ export const keywordSheet = (
 export const rarityLabel = (card: BattleCard): string =>
   card.legendary
     ? `Legendary ${legendaryCode(card.legendary) ?? ""}`.trim()
-    : card.secretArt
-      ? "Secret Art"
-      : RARITY_LABEL[card.rarity];
+    : `${card.secretArt ? "Secret Art" : RARITY_LABEL[card.rarity]}${card.altArt ? " Alt" : ""}`;
 
 /**
  * Why an attack got its multiplier.

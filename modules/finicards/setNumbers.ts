@@ -40,7 +40,7 @@ type Numbered = Pick<
   V2CardDefinitionRecord,
   "id" | "card_name" | "rarity" | "set" | "secret_art"
 > &
-  Partial<Pick<V2CardDefinitionRecord, "series">>;
+  Partial<Pick<V2CardDefinitionRecord, "series" | "alt_art">>;
 
 /** The first set whose characters are shuffled rather than alphabetical. */
 export const SHUFFLED_FROM_SET = 4;
@@ -78,6 +78,8 @@ const inSetOrder = (a: Numbered, b: Numbered): number =>
   a.card_name.localeCompare(b.card_name, "en", { sensitivity: "base" }) ||
   bySeries(a, b) ||
   RARITY_ORDER[a.rarity] - RARITY_ORDER[b.rarity] ||
+  // An alt art follows the card it is an alt of.
+  Number(!!a.alt_art) - Number(!!b.alt_art) ||
   // Two cards of one name and rarity: any order, so long as it never changes.
   (a.id ?? "").localeCompare(b.id ?? "");
 

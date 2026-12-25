@@ -40,6 +40,8 @@ export type BattleCard = {
   legendary?: string;
   /** A Secret Art: a full-art with its own unique artwork, printed `SA`. */
   secretArt?: boolean;
+  /** An alt art: a second card of its character and rarity, printed with an `A` after its code (`FAA`). */
+  altArt?: boolean;
   /** Display only: a pack's pull that is the first copy of its card in the collection. */
   isNew?: boolean;
   /** Display only: a pull that came out of a god pack. */

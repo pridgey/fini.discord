@@ -162,7 +162,7 @@
     <select id="f-type-filter"><option value="">All types</option><option value="power">Power</option><option value="wit">Wit</option><option value="heart">Heart</option></select>
     <select id="f-state-filter">
       <option value="">Any state</option><option value="active">Active</option><option value="inactive">Inactive</option>
-      <option value="noart">No artwork</option><option value="v2">Made for v2</option><option value="single">Only one rarity</option>
+      <option value="noart">No artwork</option><option value="v2">Made for v2</option><option value="single">Only one rarity</option><option value="alt">Alt arts</option>
     </select>
     <select id="sort"><option value="name">Sort: name</option><option value="series">Sort: series</option><option value="set">Sort: set</option><option value="updated">Sort: recently changed</option></select>
     </span>
@@ -220,6 +220,7 @@
       <label class="field"><span>Flavour text (common frame only)</span><input id="e-flavour"></label>
       <label class="field"><span>Artist credit</span><input id="e-artist"></label>
       <label style="display:block;margin:4px 0 12px"><input type="checkbox" id="e-active"> Active — can be pulled from packs</label>
+      <label style="display:block;margin:4px 0 12px"><input type="checkbox" id="e-alt"> Alt art — adds an A to the rarity code, like FAA</label>
       <div id="ed-info" class="dim" style="font-size:12px"></div>
 
       <h3>Rarities of this character</h3>
@@ -277,7 +278,9 @@ const api = async (path, body) => {
 };
 const RARITY_CODE = { common: "C", uncommon: "U", full_art: "FA", secret_art: "SA", summoned: "SU" };
 const RARITY_ORDER = Object.keys(RARITY_CODE);
-const byRarity = (a, b) => RARITY_ORDER.indexOf(a.rarity) - RARITY_ORDER.indexOf(b.rarity);
+const byRarity = (a, b) => RARITY_ORDER.indexOf(a.rarity) - RARITY_ORDER.indexOf(b.rarity) || a.alt_art - b.alt_art || a.id.localeCompare(b.id);
+// An alt art is another card of a rarity the character already has.
+const codeOf = (card) => RARITY_CODE[card.rarity] + (card.alt_art ? "A" : "");
 // A character is a name in a series: a namesake from another series is someone else.
 const characterOf = (card) => card.card_name + "\u0000" + card.series;
 // A Secret Art is a full-art with its own artwork: same frame, same stat rules, no foil frame.
@@ -308,7 +311,7 @@ const drawGrid = () => {
   const query = $("q").value.trim().toLowerCase();
   const set = $("f-set-filter").value, rarity = $("f-rarity-filter").value, type = $("f-type-filter").value, state = $("f-state-filter").value;
   const perCharacter = {};
-  for (const card of cards) perCharacter[characterOf(card)] = (perCharacter[characterOf(card)] || 0) + 1;
+  for (const card of cards) (perCharacter[characterOf(card)] ||= new Set()).add(card.rarity);
 
   shown = cards.filter((card) =>
     (!query || card.card_name.toLowerCase().includes(query) || card.series.toLowerCase().includes(query) || card.tags.some((tag) => tag.includes(query))) &&
@@ -318,7 +321,8 @@ const drawGrid = () => {
     (state === "" ||
       (state === "active" && card.active) || (state === "inactive" && !card.active) ||
       (state === "noart" && card.art === "none") || (state === "v2" && card.origin === "V2") ||
-      (state === "single" && perCharacter[characterOf(card)] === 1)));
+      (state === "single" && perCharacter[characterOf(card)].size === 1) ||
+      (state === "alt" && card.alt_art)));
 
   // A character's rarities sit together, in the order C, U, FA, SA.
   const sort = $("sort").value;
@@ -338,7 +342,7 @@ const drawGrid = () => {
     tile.innerHTML = '<img loading="lazy" alt=""><b></b><small></small>';
     tile.querySelector("img").src = "/cards/thumb?id=" + card.id + "&v=" + encodeURIComponent(card.updated);
     tile.querySelector("b").textContent = card.card_name;
-    tile.querySelector("small").innerHTML = RARITY_CODE[card.rarity] + " · S" + card.set + " · " + card.card_type +
+    tile.querySelector("small").innerHTML = codeOf(card) + " · S" + card.set + " · " + card.card_type +
       (card.active ? "" : '<span class="badge off">OFF</span>') + (card.art === "none" ? '<span class="badge noart">NO ART</span>' : "");
     tile.onclick = () => openCard(card.id);
     return tile;
@@ -364,17 +368,19 @@ const readFields = () => ({
   flavour: $("e-flavour").value.trim(),
   artist: $("e-artist").value.trim(),
   active: $("e-active").checked,
+  alt_art: $("e-alt").checked,
 });
 
 const writeFields = (fields) => {
   for (const [name, id] of Object.entries(FIELD_IDS)) $(id).value = fields[name] ?? "";
   $("e-tags").value = (fields.tags || []).join(", ");
   $("e-active").checked = !!fields.active;
+  $("e-alt").checked = !!fields.alt_art;
 };
 
 const fieldsOf = (card) => ({
   card_name: card.card_name, series: card.series, rarity: card.rarity, set: card.set, population: card.population,
-  power: card.power, wit: card.wit, heart: card.heart, tags: [...card.tags], flavour: card.flavour, artist: card.artist, active: card.active,
+  power: card.power, wit: card.wit, heart: card.heart, tags: [...card.tags], flavour: card.flavour, artist: card.artist, active: card.active, alt_art: card.alt_art,
 });
 
 // What the server needs to draw or save the card as it stands in the editor.
@@ -459,8 +465,8 @@ const drawHead = () => {
   const fields = readFields();
   $("ed-title").textContent = fields.card_name || "New card";
   $("ed-sub").textContent = ed.id
-    ? RARITY_CODE[ed.saved.rarity] + " · S" + ed.saved.set + " · " + ed.saved.origin + (ed.saved.active ? "" : " · inactive")
-    : "NEW";
+    ? codeOf(ed.saved) + " · S" + ed.saved.set + " · " + ed.saved.origin + (ed.saved.active ? "" : " · inactive")
+    : fields.alt_art ? "NEW ALT" : "NEW";
   $("ed-delete").style.display = ed.id ? "" : "none";
   $("ed-prev").style.display = $("ed-next").style.display = ed.id ? "" : "none";
   $("ed-info").textContent = ed.id
@@ -508,43 +514,61 @@ const chipArt = (chip, src) => {
   if (src) { art.src = src; art.alt = ""; art.onerror = () => art.replaceWith(Object.assign(document.createElement("div"), { className: "chip-art" })); }
   chip.prepend(art);
 };
-const codesOf = (list) => list.map((card) => RARITY_CODE[card.rarity]).join(", ");
+const codesOf = (list) => list.map(codeOf).join(", ");
 
-// The same character at other rarities: jump to one, or start one that is missing.
-// Each shows its art, so one image is not set on two rarities by mistake.
+// The character's cards, rarity by rarity: jump to one, start a rarity that is
+// missing, or start an alt art of one it has. Each shows its art, so one image
+// is not set on two of them by mistake.
 const drawRarityChips = () => {
   const fields = readFields();
   const name = fields.card_name;
-  const siblings = cards.filter((card) => name && characterOf(card) === characterOf(fields));
+  const siblings = cards.filter((card) => name && characterOf(card) === characterOf(fields)).sort(byRarity);
   const clash = usedBy(originNow());
   $("rarity-warn").textContent = clash.length ? "This card's art is the same image as " + codesOf(clash) + "." : "";
-  $("rarity-chips").replaceChildren(...Object.entries(RARITY_CODE).map(([rarity, code]) => {
+  const savedArt = (card) => card.art !== "none" ? "/cards/art-thumb?id=" + card.id + "&v=" + encodeURIComponent(card.updated) : "";
+
+  const cardChip = (card) => {
     const chip = document.createElement("button");
-    const sibling = siblings.find((card) => card.rarity === rarity);
-    if (sibling && ed.id === sibling.id) {
-      chip.className = "chip here" + (clash.length ? " same" : ""); chip.textContent = code + " · this card";
-      const src = ed.candidate ? "/cards/candidate?key=" + ed.key + "&file=" + ed.candidate + "&w=220"
-        : sibling.art !== "none" ? "/cards/art-thumb?id=" + sibling.id + "&v=" + encodeURIComponent(sibling.updated) : "";
-      chipArt(chip, src);
-    } else if (sibling) {
-      const same = !!sibling.art_origin && sibling.art_origin === originNow();
-      chip.className = "chip has" + (same ? " same" : ""); chip.textContent = code + " · S" + sibling.set + (same ? " · same art" : ""); chip.title = "Open it";
-      chip.onclick = () => openCard(sibling.id);
-      chipArt(chip, sibling.art !== "none" ? "/cards/art-thumb?id=" + sibling.id + "&v=" + encodeURIComponent(sibling.updated) : "");
-    } else if (!ed.id) {
-      chip.className = "chip new"; chip.textContent = code + " · none"; chip.disabled = true;
+    if (ed.id === card.id) {
+      chip.className = "chip here" + (clash.length ? " same" : ""); chip.textContent = codeOf(card) + " · this card";
+      chipArt(chip, ed.candidate ? "/cards/candidate?key=" + ed.key + "&file=" + ed.candidate + "&w=220" : savedArt(card));
     } else {
-      chip.className = "chip new"; chip.textContent = "+ " + code; chip.title = "Start a " + rarity.replace("_", " ") + " of " + name;
-      chip.onclick = () => guard(async () => {
-        // Asked before leaving: the new rarity opens unsaved.
-        if (!leaveOk()) return;
-        const key = newKey();
-        const fields = await api("api/new-rarity", { basedOn: ed.id, rarity, key });
-        ed = null;
-        openNew(fields, key);
-      });
+      const same = !!card.art_origin && card.art_origin === originNow();
+      chip.className = "chip has" + (same ? " same" : ""); chip.textContent = codeOf(card) + " · S" + card.set + (same ? " · same art" : ""); chip.title = "Open it";
+      chip.onclick = () => openCard(card.id);
+      chipArt(chip, savedArt(card));
     }
     return chip;
+  };
+  // Opens a card the server filled in from this character, unsaved.
+  const startChip = (label, title, path, body) => {
+    const chip = document.createElement("button");
+    chip.className = "chip new"; chip.textContent = label; chip.title = title;
+    chip.onclick = () => guard(async () => {
+      if (!leaveOk()) return;
+      const fields = await api(path, body);
+      ed = null;
+      openNew(fields);
+    });
+    return chip;
+  };
+
+  $("rarity-chips").replaceChildren(...Object.entries(RARITY_CODE).flatMap(([rarity, code]) => {
+    const label = rarity.replace("_", " ");
+    const held = siblings.filter((card) => card.rarity === rarity);
+    const chips = held.map(cardChip);
+    if (!held.length && !ed.id) {
+      const none = document.createElement("button");
+      none.className = "chip new"; none.textContent = code + " · none"; none.disabled = true;
+      chips.push(none);
+    } else if (!held.length) {
+      chips.push(startChip("+ " + code, "Start a " + label + " of " + name, "api/new-rarity", { basedOn: ed.id, rarity }));
+    } else if (ed.id && rarity !== "summoned") {
+      // Copied from the card that is open, if it is one of these.
+      const base = held.find((card) => card.id === ed.id) || held[0];
+      chips.push(startChip("+ " + code + " alt", "Start another " + label + " of " + name + ", copied from " + codeOf(base), "api/new-alt", { basedOn: base.id }));
+    }
+    return chips;
   }));
 };
 
@@ -584,7 +608,7 @@ for (const view of ["plain", "foil", "strip", "dungeon"]) {
 $("lightbox").onclick = () => { $("lightbox").hidden = true; };
 
 const changed = () => { drawHead(); refreshPreviews(); if (isDirty() && ed.id) say("Unsaved changes."); };
-for (const id of [...Object.values(FIELD_IDS), "e-tags", "e-active"]) $(id).oninput = changed;
+for (const id of [...Object.values(FIELD_IDS), "e-tags", "e-active", "e-alt"]) $(id).oninput = changed;
 $("sample-keyword").onchange = refreshPreviews;
 $("e-rarity").onchange = () => {
   // A card not saved yet takes its new rarity's usual copy limit.
@@ -849,7 +873,7 @@ const save = () => guard(async () => {
 $("ed-save").onclick = save;
 $("ed-revert").onclick = () => { if (!ed.id) return closeEditor(); const id = ed.id; ed = null; openCard(id); };
 $("ed-delete").onclick = () => guard(async () => {
-  if (!confirm("Delete " + ed.saved.card_name + " (" + ed.saved.rarity.replace("_", " ") + ") from the pool? This cannot be undone here.")) return;
+  if (!confirm("Delete " + ed.saved.card_name + " (" + ed.saved.rarity.replace("_", " ") + (ed.saved.alt_art ? " alt" : "") + ") from the pool? This cannot be undone here.")) return;
   await api("api/delete", { id: ed.id });
   ed = null; $("editor").hidden = true;
   await loadCatalogue();

@@ -36,10 +36,16 @@ export const legendaryTier = (card: Card, meta: Meta): number =>
 export const rarityCode = (card: Card, meta: Meta): string => {
   const tier = tierOf(card);
   if (tier === "legendary") return `L${legendaryTier(card, meta)}`;
-  if (tier === "secret_art") return "SA";
-  if (tier === "full_art") return "FA";
-  const letter = tier === "uncommon" ? "U" : "C";
-  return card.foil ? `F${letter}` : letter;
+  const codes: Record<string, string> = {
+    common: "C",
+    uncommon: "U",
+    full_art: "FA",
+    secret_art: "SA",
+    // Not a tier of its own here, but Fini sends the ones players hold.
+    summoned: "SU",
+  };
+  const code = codes[tier] ?? "";
+  return card.foil ? `F${code}` : code;
 };
 
 /** The stat a card fights with. */

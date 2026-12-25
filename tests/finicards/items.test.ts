@@ -171,6 +171,7 @@ describe("the Summoned rarity", () => {
   it("prints SU on the full-art frame until it has its own", () => {
     expect(layoutFor("summoned", false).rarityCode).toBe("SU");
     expect(layoutFor("full_art", false).rarityCode).toBe("FA");
+    expect(layoutFor("summoned", true).rarityCode).toBe("FSU");
   });
 });
 

@@ -475,16 +475,18 @@ export type LayoutName = keyof typeof LAYOUTS;
  * That gives the cosmetic axis something visible to do without ever touching a
  * stat, which is exactly what the doc wants foil to be.
  *
- * Full-arts already use the top frame, so foil changes nothing for them.
+ * Full-arts already use the top frame, so foil changes only their code: `FFA`.
  */
 export const layoutFor = (
   rarity: CardRarity,
   foil: boolean,
 ): TemplateLayout => {
-  if (rarity === "full_art") return LAYOUTS.special;
+  if (rarity === "full_art")
+    return foil ? { ...LAYOUTS.special, rarityCode: "FFA" } : LAYOUTS.special;
   // Summoned cards borrow the full-art frame, printed SU, until they have
   // a template of their own.
-  if (rarity === "summoned") return { ...LAYOUTS.special, rarityCode: "SU" };
+  if (rarity === "summoned")
+    return { ...LAYOUTS.special, rarityCode: foil ? "FSU" : "SU" };
   if (rarity === "uncommon")
     return foil ? LAYOUTS.double_rare : LAYOUTS.uncommon;
   return foil ? LAYOUTS.rare : LAYOUTS.common;

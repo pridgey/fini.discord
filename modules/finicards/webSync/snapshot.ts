@@ -142,6 +142,13 @@ export const faceKeyOf = (
         !!definition.secret_art,
         definition.art || definition.art_url || definition.legacy_card || "",
         definition.art_adjust ?? null,
+        // Only when set, so faces already sent keep their key.
+        ...(card.foil &&
+        !card.legendary &&
+        (definition.rarity === "full_art" || definition.rarity === "summoned")
+          ? ["foil code"]
+          : []),
+        ...(definition.alt_art ? ["alt"] : []),
         // A Legendary's animation is sent with its face.
         ...(card.legendary ? ["animated"] : []),
       ]),

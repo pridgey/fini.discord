@@ -462,7 +462,7 @@ export const buildCardSvg = async (
   const credit = (options.artist ?? card.artist ?? "ART / —").trim();
   const rarityCode =
     legendaryCode(card.legendary) ??
-    (card.secretArt ? SECRET_ART_CODE : layout.rarityCode);
+    `${card.secretArt ? `${card.foil ? "F" : ""}${SECRET_ART_CODE}` : layout.rarityCode}${card.altArt ? "A" : ""}`;
   const factionFont = layout.factionFont ?? { size: 10.5, letterSpacing: 1.9 };
 
   const substitutions: Record<string, string> = {

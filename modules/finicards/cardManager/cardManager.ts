@@ -37,8 +37,8 @@ import { FINICARDS_WORK_DIR } from "../workDir";
  * The card manager: a local web page for looking after the v2 card pool.
  *
  * Served under `/cards/` by the art check's `--serve`. It shows the whole
- * catalogue, opens any card to correct it, starts a new rarity of an existing
- * character, or a card from nothing, and finds artwork for all of them.
+ * catalogue, opens any card to correct it, starts a new rarity or an alt art of
+ * an existing character, or a card from nothing, and finds artwork for all of them.
  *
  * Unlike the review pages it writes to the pool - but only when Save or
  * Delete is pressed. Everything up to that point (typing in a field, trying a
@@ -1010,6 +1010,7 @@ type Fields = {
   series: string;
   rarity: CardRarity;
   secret_art: boolean;
+  alt_art: boolean;
   power: number;
   wit: number;
   heart: number;
@@ -1040,6 +1041,7 @@ const cleanFields = (input: unknown): Fields => {
     series: String(raw?.series ?? "").trim(),
     rarity: rarityOf(raw?.rarity),
     secret_art: raw?.rarity === "secret_art",
+    alt_art: !!raw?.alt_art,
     power: Math.round(Number(raw?.power) || 0),
     wit: Math.round(Number(raw?.wit) || 0),
     heart: Math.round(Number(raw?.heart) || 0),
@@ -1198,6 +1200,7 @@ const describe = (row: V2CardDefinitionRecord, copies: number) => ({
   card_name: row.card_name,
   series: row.series,
   rarity: kindOf(row),
+  alt_art: !!row.alt_art,
   card_type: row.card_type,
   power: row.power,
   wit: row.wit,
@@ -1261,7 +1264,19 @@ const saveCard = async (state: EditorState) => {
   if (!check.valid)
     throw new Error(`Stats are not legal: ${check.issues.join("; ")}`);
 
+  // A completed set of pieces summons its card by name, so there can only be one.
+  if (fields.alt_art && fields.rarity === "summoned")
+    throw new Error("A Summoned card can't have an alt art");
+
   const before = state.id ? await collection().getOne(state.id) : null;
+  // Pocketbase drops a field it doesn't know, which would lose the mark silently.
+  if (fields.alt_art) {
+    const [row] = (await collection().getList(1, 1)).items;
+    if (row && !("alt_art" in row))
+      throw new Error(
+        "Alt arts need the alt_art migration: restart Pocketbase, then save again",
+      );
+  }
   const file = state.candidate
     ? candidatePath(state.key, state.candidate)
     : null;
@@ -1274,6 +1289,7 @@ const saveCard = async (state: EditorState) => {
   set("series", fields.series);
   set("rarity", fields.rarity);
   set("secret_art", fields.secret_art);
+  set("alt_art", fields.alt_art);
   set("power", fields.power);
   set("wit", fields.wit);
   set("heart", fields.heart);
@@ -1657,6 +1673,33 @@ export const handleCardManager = async (
       };
       // The character's candidates come along when the editor lists them.
       return json(fields);
+    }
+
+    if (route === "api/new-alt" && posted) {
+      // The fields for an alt art of a card, for the editor to open unsaved:
+      // a copy of the card, but for what belongs to its image or its release.
+      const body = await request.json();
+      const base = await collection().getOne(String(body.basedOn));
+      if (base.rarity === "summoned")
+        return fail("A Summoned card can't have an alt art");
+      return json({
+        card_name: base.card_name,
+        series: base.series,
+        rarity: kindOf(base),
+        alt_art: true,
+        power: base.power,
+        wit: base.wit,
+        heart: base.heart,
+        tags: (base.tags ?? []).filter((tag) => tag !== "legacy"),
+        set: defaultSetOf(
+          await collection().getFullList({ fields: "set,active" }),
+        ),
+        population: base.population ?? 0,
+        active: false,
+        flavour: base.flavour ?? "",
+        // The credit follows the image, and the alt's is not chosen yet.
+        artist: "",
+      });
     }
 
     if (route === "api/candidates") {

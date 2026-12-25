@@ -610,6 +610,16 @@ budget, mark Secret Arts, and choose artwork. Art can be searched from Danbooru
 card art via Scryfall, and each candidate image keeps its own artist credit.
 Every write is appended to `edits.jsonl` with what the card was before.
 
+**Alt arts.** A character can have several cards of one rarity. "+ FA alt" under
+*Rarities of this character* opens a copy of that card, unsaved, with
+no artwork or artist and inactive; from there its art, stats and active flag are
+its own. An alt (`alt_art`) follows every rule its rarity does, adds an `A`
+to the rarity code (`FAA`), and is numbered right after its original when they share
+a set. Summoned cards can't have one, since a set of pieces summons by name.
+An alt handed out some other way and never meant for packs should have set 0:
+`launch-set.ts` activates every card of its set, and dungeons preview the cards
+of the next one.
+
 The bot keeps it up too, so it can be reached from the home network without
 an ssh tunnel: set `FINI_CARD_MANAGER_PORT` (8765) and it is at
 `http://<the machine>:8765/cards/` whenever Fini is running
@@ -1114,14 +1124,14 @@ its tier:
 | --- | --- | --- |
 | common | `card-common`, prints `C` | `card-common-foil` (gold border), prints `FC` |
 | uncommon | `card-uncommon`, prints `U` | `card-uncommon-foil` (holo border), prints `FU` |
-| full_art | `card-special` (prism), prints `FA` | `card-special` |
+| full_art | `card-special` (prism), prints `FA` | `card-special`, prints `FFA` |
 
-A Secret Art prints `SA` and a Legendary `L1`-`L4` in the same corner, both on
+A Secret Art prints `SA` (`FSA` in foil), a Summoned card `SU` (`FSU`) and a Legendary `L1`-`L4` in the same corner, both on
 the full-art frame.
 
 That gives the cosmetic axis something visible to do while never touching a stat,
 which is what the doc wants foil to be. Full-arts already have the top frame, so
-foil changes nothing for them. Remap in `layoutFor` if you'd rather.
+foil changes only their code. Remap in `layoutFor` if you'd rather.
 
 **Common and uncommon are the redrawn dark frames.** Their originals are
 `templates/mockups/card-common-v2.svg` and `card-uncommon-v2.svg`. They are drawn

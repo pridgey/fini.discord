@@ -77,8 +77,11 @@ describe("card facts", () => {
     expect(rarityCode(card(), meta)).toBe("C");
     expect(rarityCode(card({}, { foil: true }), meta)).toBe("FC");
     expect(rarityCode(card({ rarity: "uncommon" }, { foil: true }), meta)).toBe("FU");
-    expect(rarityCode(card({ rarity: "full_art" }, { foil: true }), meta)).toBe("FA");
+    expect(rarityCode(card({ rarity: "full_art" }, { foil: true }), meta)).toBe("FFA");
+    expect(rarityCode(card({ rarity: "full_art" }), meta)).toBe("FA");
+    expect(rarityCode(card({ rarity: "full_art", secret_art: true }, { foil: true }), meta)).toBe("FSA");
     expect(rarityCode(card({ rarity: "full_art", secret_art: true }), meta)).toBe("SA");
+    expect(rarityCode(card({ rarity: "summoned" as never }), meta)).toBe("SU");
     const legendary = card({ rarity: "full_art" }, { legendary: "cosmos" });
     expect(tierOf(legendary)).toBe("legendary");
     expect(rarityCode(legendary, meta)).toBe("L3");
