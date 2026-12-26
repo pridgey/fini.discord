@@ -36,6 +36,7 @@ export const WEB_FIELDS: Record<WebCollection, string[]> = {
     "set_size",
     "population",
     "secret_art",
+    "alt_art",
     "flavour",
     "artist",
     "focus_x",
@@ -174,6 +175,7 @@ export const toWebDefinition = (
   set_size: definition.set_size ?? 0,
   population: definition.population ?? 0,
   secret_art: !!definition.secret_art,
+  alt_art: !!definition.alt_art,
   flavour: definition.flavour ?? "",
   artist: definition.artist ?? "",
   // No focus given: a little above centre, where a face usually is.

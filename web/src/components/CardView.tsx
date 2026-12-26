@@ -106,11 +106,12 @@ export const CardView = memo(function CardView({
               {card.favorite ? "★" : "Sell"}
             </span>
           )}
-          {size === "full" && (card.foil || tier === "secret_art" || tier === "legendary") && (
+          {size === "full" && (card.foil || card.def.alt_art || tier === "secret_art" || tier === "legendary") && (
             // At grid size the printed code is too small to pick out.
             <span className="card-badges">
               {tier === "legendary" && <span data-badge="legendary">Legendary</span>}
               {tier === "secret_art" && <span data-badge="secret_art">Secret Art</span>}
+              {card.def.alt_art && <span data-badge="alt_art">Alt Art</span>}
               {card.foil && <span data-badge="foil">✦ Foil</span>}
             </span>
           )}

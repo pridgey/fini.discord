@@ -133,6 +133,15 @@ describe("web snapshot", () => {
     expect(toWebCard(copy("x", "d1", { serial: 4 })).serial).toBe(4);
   });
 
+  test("an alt art is sent as one", () => {
+    expect(toWebDefinition(definition("d")).alt_art).toBe(false);
+    const alt = toWebDefinition(definition("d", { alt_art: true }));
+    expect(alt.alt_art).toBe(true);
+    expect(fingerprint("web_definition", alt)).not.toBe(
+      fingerprint("web_definition", toWebDefinition(definition("d"))),
+    );
+  });
+
   test("a card's crop focus is sent, with a default above centre", () => {
     expect(toWebDefinition(definition("d"))).toMatchObject({
       focus_x: 0.5,

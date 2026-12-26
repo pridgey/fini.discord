@@ -32,7 +32,7 @@ export const tierOf = (card: Card): Tier =>
 export const legendaryTier = (card: Card, meta: Meta): number =>
   card.legendary ? (meta.legendary[card.legendary]?.tier ?? 1) : 0;
 
-/** The code printed on the card: C, U, FA, SA, L1 to L4 - with F for a foil. */
+/** The code printed on the card: C, U, FA, SA, L1 to L4 - with F before for a foil and A after for an alt art. */
 export const rarityCode = (card: Card, meta: Meta): string => {
   const tier = tierOf(card);
   if (tier === "legendary") return `L${legendaryTier(card, meta)}`;
@@ -45,7 +45,7 @@ export const rarityCode = (card: Card, meta: Meta): string => {
     summoned: "SU",
   };
   const code = codes[tier] ?? "";
-  return card.foil ? `F${code}` : code;
+  return `${card.foil ? "F" : ""}${code}${card.def.alt_art ? "A" : ""}`;
 };
 
 /** The stat a card fights with. */
@@ -106,6 +106,8 @@ export type Filters = {
   /** 0 for every set. */
   set: number;
   foil: boolean;
+  /** Only alt arts. */
+  altArt: boolean;
   keyword: boolean;
   /** Only cards held more than once: every copy of each. */
   duplicates: boolean;
@@ -122,6 +124,7 @@ export const NO_FILTERS: Filters = {
   tiers: [],
   set: 0,
   foil: false,
+  altArt: false,
   keyword: false,
   duplicates: false,
   favorite: false,
@@ -135,6 +138,7 @@ export const filtersActive = (filters: Filters): boolean =>
   filters.tiers.length > 0 ||
   filters.set !== 0 ||
   filters.foil ||
+  filters.altArt ||
   filters.keyword ||
   filters.duplicates ||
   filters.favorite ||
@@ -145,6 +149,7 @@ const matchesSearch = (card: Card, meta: Meta, needle: string): boolean =>
     card.def.card_name,
     card.def.series,
     ...(card.def.tags ?? []),
+    card.def.alt_art ? "alt art" : "",
     keywordOf(card, meta)?.name ?? "",
   ].some((value) => value.toLowerCase().includes(needle));
 
@@ -165,6 +170,8 @@ const SORTERS: Record<SortKey, (a: Card, b: Card, meta: Meta) => number> = {
     byName(a, b) ||
     TIERS.indexOf(tierOf(a)) - TIERS.indexOf(tierOf(b)) ||
     legendaryTier(a, meta) - legendaryTier(b, meta) ||
+    // An alt art follows the card it is an alt of, whatever set it is in.
+    Number(!!a.def.alt_art) - Number(!!b.def.alt_art) ||
     a.def.set - b.def.set ||
     a.def.number - b.def.number,
   strongest: (a, b) => leadStat(b) - leadStat(a),
@@ -199,6 +206,7 @@ export const applyFilters = (cards: Card[], filters: Filters, meta: Meta): Card[
         (filters.tiers.length === 0 || filters.tiers.includes(tierOf(card))) &&
         (!filters.set || card.def.set === filters.set) &&
         (!filters.foil || card.foil) &&
+        (!filters.altArt || !!card.def.alt_art) &&
         (!filters.keyword || !!card.keyword) &&
         (!filters.favorite || card.favorite) &&
         (!filters.toSell || card.to_sell) &&
@@ -264,6 +272,7 @@ export const narrowing = (filters: Filters): boolean =>
   filters.types.length > 0 ||
   filters.tiers.length > 0 ||
   filters.foil ||
+  filters.altArt ||
   filters.keyword ||
   filters.duplicates ||
   filters.favorite ||

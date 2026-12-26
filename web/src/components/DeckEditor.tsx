@@ -133,6 +133,7 @@ export const DeckEditor = ({ deck, cards, decks, meta, serverId, onSaved }: Prop
           onChange={setFilters}
           sets={sets}
           tiers={held}
+          alts={cards.some((card) => card.def.alt_art)}
           shown={shown.length}
           total={cards.length}
         />

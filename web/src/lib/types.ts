@@ -22,6 +22,8 @@ export type Definition = {
   set_size: number;
   population: number;
   secret_art: boolean;
+  /** Another card of a character at a rarity it already has. Absent until the mailbox has the field. */
+  alt_art?: boolean;
   flavour: string;
   artist: string;
   focus_x: number;

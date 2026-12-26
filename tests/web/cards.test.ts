@@ -82,6 +82,11 @@ describe("card facts", () => {
     expect(rarityCode(card({ rarity: "full_art", secret_art: true }, { foil: true }), meta)).toBe("FSA");
     expect(rarityCode(card({ rarity: "full_art", secret_art: true }), meta)).toBe("SA");
     expect(rarityCode(card({ rarity: "summoned" as never }), meta)).toBe("SU");
+    expect(rarityCode(card({ rarity: "full_art", alt_art: true }), meta)).toBe("FAA");
+    expect(rarityCode(card({ rarity: "full_art", alt_art: true }, { foil: true }), meta)).toBe("FFAA");
+    expect(rarityCode(card({ rarity: "full_art", secret_art: true, alt_art: true }), meta)).toBe("SAA");
+    // A Legendary prints only its tier, alt or not.
+    expect(rarityCode(card({ rarity: "full_art", alt_art: true }, { legendary: "cosmos" }), meta)).toBe("L3");
     const legendary = card({ rarity: "full_art" }, { legendary: "cosmos" });
     expect(tierOf(legendary)).toBe("legendary");
     expect(rarityCode(legendary, meta)).toBe("L3");
@@ -114,6 +119,19 @@ describe("filtering", () => {
     expect(names({ search: "aan" })).toEqual(["Aang"]);
     expect(names({ search: "AVATAR" })).toEqual(["Aang"]);
     expect(names({ search: "vanguard" })).toEqual(["Chopper"]);
+  });
+
+  test("alt arts can be picked out, and follow their original by series", () => {
+    const frieren = { card_name: "Frieren", rarity: "full_art" as const };
+    const alt = card({ ...frieren, id: "alt", alt_art: true, set: 0, number: 0 });
+    const original = card({ ...frieren, id: "original", set: 3 });
+    const ids = (filters: Partial<typeof NO_FILTERS>) =>
+      applyFilters([alt, original], { ...NO_FILTERS, ...filters }, meta).map((entry) => entry.def.id);
+    expect(ids({ altArt: true })).toEqual(["alt"]);
+    expect(ids({ search: "alt art" })).toEqual(["alt"]);
+    expect(ids({ sort: "series" })).toEqual(["original", "alt"]);
+    expect(filtersActive({ ...NO_FILTERS, altArt: true })).toBe(true);
+    expect(gapsApply({ ...NO_FILTERS, sort: "set", altArt: true })).toBe(false);
   });
 
   test("duplicates keeps every copy of a card held more than once, foils and all", () => {

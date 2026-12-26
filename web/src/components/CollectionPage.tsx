@@ -180,6 +180,7 @@ export const CollectionPage = ({
         onChange={setFilters}
         sets={progress.map((entry) => entry.set)}
         tiers={held}
+        alts={cards.some((card) => card.def.alt_art)}
         shown={shown}
         total={cards.length}
         extra={

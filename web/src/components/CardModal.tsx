@@ -102,6 +102,7 @@ export const CardModal = ({
             <span className="tag" data-tier={tier}>
               {tier === "legendary" ? `Legendary · Tier ${legendaryTier(card, meta)}` : TIER_LABEL[tier]}
             </span>
+            {card.def.alt_art && <span className="tag" data-tier="alt_art">Alt Art</span>}
             {card.foil && <span className="tag" data-tier="foil">✦ Foil</span>}
             {setLabel(card) && <span className="tag">{setLabel(card)}</span>}
             {limited && <span className="tag">{limited}</span>}

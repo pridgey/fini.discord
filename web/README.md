@@ -88,7 +88,9 @@ the keyword does - where they can.
    ```
    It runs the files in `web/pocketbase/pb_migrations/` over the API, and
    only the ones not yet applied, so it is also how a later schema change
-   reaches the mailbox. (A self-hosted Pocketbase can take the files as
+   reaches the mailbox. Apply a new one before restarting Fini: a field the
+   mailbox lacks is dropped without an error, and only sent again after
+   another restart. (A self-hosted Pocketbase can take the files as
    ordinary migrations instead. Use one way or the other, not both.)
 2. **Discord sign-in.** In the Discord developer portal, on Fini's
    application, add the OAuth2 redirect

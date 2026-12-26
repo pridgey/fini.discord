@@ -19,6 +19,8 @@ type Props = {
   /** Sets and tiers the player holds, so no chip leads nowhere. */
   sets: number[];
   tiers: Tier[];
+  /** Whether the player holds any alt arts. */
+  alts: boolean;
   shown: number;
   total: number;
   compact?: boolean;
@@ -29,7 +31,7 @@ type Props = {
 const toggle = <T,>(list: T[], value: T): T[] =>
   list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
 
-export const FilterBar = ({ filters, onChange, sets, tiers, shown, total, compact, extra }: Props) => {
+export const FilterBar = ({ filters, onChange, sets, tiers, alts, shown, total, compact, extra }: Props) => {
   const set = (patch: Partial<Filters>) => onChange({ ...filters, ...patch });
 
   return (
@@ -102,6 +104,12 @@ export const FilterBar = ({ filters, onChange, sets, tiers, shown, total, compac
           <Chip active={filters.foil} onClick={() => set({ foil: !filters.foil })}>
             ✦ Foil
           </Chip>
+          {/* Stays while it is on, so it can always be switched off. */}
+          {(alts || filters.altArt) && (
+            <Chip active={filters.altArt} onClick={() => set({ altArt: !filters.altArt })}>
+              Alt Art
+            </Chip>
+          )}
           <Chip active={filters.keyword} onClick={() => set({ keyword: !filters.keyword })}>
             Has ability
           </Chip>
