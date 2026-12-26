@@ -558,10 +558,15 @@ export type DungeonState = {
   /** Guest bosses' cards won, by definition id. Banked like `loot`. */
   gifts?: string[];
   /**
+   * A guest boss met and not beaten yet, by definition id: slipped past with a
+   * ward, it can come back for a rematch on a later boss floor.
+   */
+  rival?: string;
+  /**
    * A guest boss's scene, playing over the run: which card's, which part, and
    * the line it's on. Nothing else can be done until it's clicked through.
    */
-  scene?: { card: string; part: "intro" | "beaten"; at: number };
+  scene?: { card: string; part: "intro" | "rematch" | "beaten"; at: number };
   /** The current three-fight keyword match. */
   leg: { rounds: RoundResult[]; states: Record<Side, SideState> };
   /** Legs finished or cut short. Absent on runs from before it was kept. */
@@ -2168,6 +2173,7 @@ export const playFight = (
       const random = source.random ?? Math.random;
       if (next.room.guest) {
         next.gifts = [...(next.gifts ?? []), next.room.guest];
+        delete next.rival;
         next.scene = { card: next.room.guest, part: "beaten", at: 0 };
         lines.push(
           `🎁 You win **${next.room.enemy.name}'s own card**, banked: it's yours when the run ends, however it ends.`,
@@ -2495,7 +2501,7 @@ export const chooseDoor = (
 /**
  * A guest takes over the room the run just walked into: `card` stands in for
  * whoever was there, as strong as any boss at this depth, and its scene plays
- * first.
+ * first. One the run has already slipped past knows it's a rematch.
  */
 export const takeOver = (
   state: DungeonState,
@@ -2520,7 +2526,9 @@ export const takeOver = (
   };
   const node = next.path.at(-1);
   if (node) node.room = tagOf(next.room);
-  next.scene = { card: card.definitionId, part: "intro", at: 0 };
+  const part = state.rival === card.definitionId ? "rematch" : "intro";
+  next.rival = card.definitionId;
+  next.scene = { card: card.definitionId, part, at: 0 };
   return next;
 };
 

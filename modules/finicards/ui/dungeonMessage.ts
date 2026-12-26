@@ -50,7 +50,7 @@ import {
   type Tonic,
 } from "../dungeon";
 import { cardLabel } from "../lineupPicker";
-import { sceneLines } from "../holiday";
+import { guestDue, sceneLines } from "../holiday";
 import { itemByKey } from "../items";
 import { CARD_EMOJI, TYPE_EMOJI } from "../rules";
 import type { BattleCard, Side } from "../types";
@@ -93,7 +93,8 @@ export const parseUseChoice = (raw: string): DungeonAction | null => {
   }
   const [kind, stat, size] = raw.split(":");
   if (kind !== "t") return null;
-  if (stat === "none" && size === undefined) return { kind: "tonic", tonic: null };
+  if (stat === "none" && size === undefined)
+    return { kind: "tonic", tonic: null };
   const parsed = Number(size);
   if (!["power", "wit", "heart"].includes(stat)) return null;
   if (parsed !== 1 && parsed !== 2 && parsed !== 3) return null;
@@ -232,7 +233,7 @@ const renderClash = async (
 const storyOf = (progress: DungeonState) => {
   const { scene, room } = progress;
   if (!scene) return null;
-  const lines = sceneLines(scene.card, scene.part);
+  const lines = sceneLines(scene.card, scene.part, progress.depth);
   const line = lines[scene.at];
   return {
     line: line ?? { who: null, text: "The room goes quiet." },
@@ -760,7 +761,9 @@ export const composeDungeonMessage = (
     buttonRows(block, [
       new ButtonBuilder()
         .setCustomId(id("next"))
-        .setLabel(!last ? "Next" : part === "intro" ? "Fight!" : "Take the card")
+        .setLabel(
+          !last ? "Next" : part === "beaten" ? "Take the card" : "Fight!",
+        )
         .setStyle(last ? ButtonStyle.Success : ButtonStyle.Primary),
       ...(last
         ? []
@@ -808,6 +811,11 @@ export const composeDungeonMessage = (
         sight === "fogged"
           ? "🌫️ The fog is too thick to see what's behind either door. Pick one and hope."
           : [
+              ...(progress.rival && guestDue(progress)
+                ? [
+                    "🎄 Your Christmas guest isn't done with you: they'll be waiting at the next boss.",
+                  ]
+                : []),
               ...(sight === "scouted" ? doors.map(scoutLine) : []),
               "-# A door only tells you what kind of room is behind it.\n-# Every room you enter brings your resting cards one room closer.",
             ].join("\n"),
@@ -989,7 +997,9 @@ export const composeDungeonMessage = (
   const drunk = progress.tonicRoom === depth;
   const primed = progress.primed;
   const wakes =
-    (progress.coffee ?? 0) > 0 ? hand.filter((entry) => entry.cooldown > 0) : [];
+    (progress.coffee ?? 0) > 0
+      ? hand.filter((entry) => entry.cooldown > 0)
+      : [];
   const uses = [
     ...wakes.map((entry) => ({
       label: `Wake ${entry.card.name}`.slice(0, 100),
@@ -1053,9 +1063,7 @@ export const composeDungeonMessage = (
       : []),
     new ButtonBuilder()
       .setCustomId(id("retreat"))
-      .setLabel(
-        walkOutLabel(leaveWith, progress.items?.length ?? 0),
-      )
+      .setLabel(walkOutLabel(leaveWith, progress.items?.length ?? 0))
       .setStyle(ButtonStyle.Danger)
       .setDisabled(off("retreat")),
   ]);

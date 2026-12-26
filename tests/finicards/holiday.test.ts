@@ -15,8 +15,10 @@ import {
 import {
   HOLIDAY,
   HOLIDAY_SCRIPTS,
+  guestDue,
   holidayOn,
   pickHolidayCard,
+  sceneLines,
 } from "../../modules/finicards/holiday";
 import type { BattleCard } from "../../modules/finicards/types";
 import { composeDungeonMessage } from "../../modules/finicards/ui/dungeonMessage";
@@ -136,6 +138,38 @@ describe("the Christmas takeover", () => {
     if (on.room.kind === "fight") expect(on.room.guest).toBeUndefined();
   });
 
+  it("brings back a guest slipped past, until it's beaten", () => {
+    const weak = card("weak", [0, 0, 0]);
+    const strong = card("strong", [99, 99, 99]);
+    const past = playFight({ ...ready(), wards: 1 }, weak, source).state;
+    expect(past.rival).toBe(FRIEREN);
+    expect(guestDue(past)).toBe(true);
+    expect(messageOf(past)).toContain("waiting at the next boss");
+
+    const back = takeOver({ ...past, depth: 25, phase: "room" }, guest, source);
+    expect(back.scene).toEqual({ card: FRIEREN, part: "rematch", at: 0 });
+    expect(messageOf(back)).toContain("you again");
+
+    const won = playFight(advanceScene(back, 2, true), strong, source).state;
+    expect(won.gifts).toEqual([FRIEREN]);
+    expect(won.rival).toBeUndefined();
+    expect(guestDue({ ...won, depth: 30 })).toBe(false);
+    expect(messageOf(advanceScene(won, 2, true))).not.toContain("next boss.");
+  });
+
+  it("is due from floor 20 on, once a run, until the new year", () => {
+    const now = new Date("2026-12-28T00:00:00Z");
+    expect(guestDue({ depth: 15 }, now)).toBe(false);
+    expect(guestDue({ depth: 20 }, now)).toBe(true);
+    expect(guestDue({ depth: 25 }, now)).toBe(true);
+    expect(guestDue({ depth: 25, gifts: [FRIEREN] }, now)).toBe(false);
+    expect(guestDue({ depth: 20 }, HOLIDAY.ends)).toBe(false);
+  });
+
+  it("names the floor a scene plays on", () => {
+    expect(sceneLines(FRIEREN, "intro", 25)[0].text).toStartWith("Floor 25.");
+  });
+
   it("shows only the scene while it plays, then the fight", () => {
     const playing = messageOf(taken());
     expect(playing).toContain("smells like pine");
@@ -185,7 +219,7 @@ describe("the Christmas takeover", () => {
       [850, 928],
     ])
       for (const script of Object.values(HOLIDAY_SCRIPTS))
-        for (const { shot } of [...script.intro, ...script.beaten]) {
+        for (const { shot } of Object.values(script).flat()) {
           if (!shot) continue;
           const view = shotWindow({ width, height }, shot);
           expect(view.left).toBeGreaterThanOrEqual(0);

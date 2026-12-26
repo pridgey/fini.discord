@@ -3,7 +3,8 @@ import { randomInt } from "crypto";
 /**
  * The Christmas takeover, 2026: until the new year, the boss of floor 20 is
  * replaced by one of five Christmas alt arts. A short visual novel scene plays,
- * then the fight, and whoever beats it gets the card.
+ * then the fight, and whoever beats it gets the card. A run that slips past it
+ * with a ward meets it again on each boss floor until it's beaten.
  *
  * The cards are inactive and in no set, so this is the only way to get one.
  * Everything particular to the event is here: which cards, what they say, how
@@ -12,7 +13,7 @@ import { randomInt } from "crypto";
  */
 
 export const HOLIDAY = {
-  /** The floor that gets taken over. A boss floor, reached once a run. */
+  /** The first floor that gets taken over, and a boss floor. */
   floor: 20,
   /** Midnight in Denver as January 1 begins. A fight already begun still counts. */
   ends: new Date("2027-01-01T00:00:00-07:00"),
@@ -29,7 +30,7 @@ export type SceneLine = {
   shot?: Shot;
 };
 
-export type ScenePart = "intro" | "beaten";
+export type ScenePart = "intro" | "rematch" | "beaten";
 
 type Script = Record<ScenePart, SceneLine[]>;
 
@@ -72,7 +73,7 @@ export const HOLIDAY_SCRIPTS: Record<string, Script> = {
     intro: [
       line(
         null,
-        "Floor 20. The torches are out, and the air smells like pine.",
+        "Floor {floor}. The torches are out, and the air smells like pine.",
       ),
       line(
         null,
@@ -88,6 +89,18 @@ export const HOLIDAY_SCRIPTS: Record<string, Script> = {
       line(
         "Frieren",
         "Is someone there? If you want the presents, you'll have to get past me.",
+        FRIEREN.wide,
+      ),
+    ],
+    rematch: [
+      line(
+        "Frieren",
+        "Oh, it's you again. I got out. Then I found another present.",
+        FRIEREN.close,
+      ),
+      line(
+        "Frieren",
+        "This one was a mimic too. Let's finish our fight.",
         FRIEREN.wide,
       ),
     ],
@@ -107,7 +120,7 @@ export const HOLIDAY_SCRIPTS: Record<string, Script> = {
   // Okarun
   cmprondw35dorf6: {
     intro: [
-      line(null, "Floor 20. Something is jingling in the dark."),
+      line(null, "Floor {floor}. Something is jingling in the dark."),
       line("Momo", "Merry Christmas! Hand over your presents!", OKARUN.momo),
       line(
         "Okarun",
@@ -118,6 +131,14 @@ export const HOLIDAY_SCRIPTS: Record<string, Script> = {
       line(
         "Okarun",
         "Because you told me to! Um, sorry about this. I think we have to fight you now.",
+        OKARUN.wide,
+      ),
+    ],
+    rematch: [
+      line("Momo", "Hey! You can't just sneak past Santa!", OKARUN.momo),
+      line(
+        "Okarun",
+        "We ran all the way down here... in costume... Can we please settle this?",
         OKARUN.wide,
       ),
     ],
@@ -139,7 +160,7 @@ export const HOLIDAY_SCRIPTS: Record<string, Script> = {
     intro: [
       line(
         null,
-        "Floor 20. You hear snoring, and a suit of armor trying very hard not to clank.",
+        "Floor {floor}. You hear snoring, and a suit of armor trying very hard not to clank.",
       ),
       line(
         "Alphonse",
@@ -157,6 +178,18 @@ export const HOLIDAY_SCRIPTS: Record<string, Script> = {
         ALPHONSE.wide,
       ),
       line("Alphonse", "Sorry! I'll fight as quietly as I can.", ALPHONSE.al),
+    ],
+    rematch: [
+      line(
+        "Alphonse",
+        "There you are! You left before we finished.",
+        ALPHONSE.al,
+      ),
+      line(
+        "Alphonse",
+        "I carried Brother down all those stairs, and he's still asleep. So, quietly: round two!",
+        ALPHONSE.wide,
+      ),
     ],
     beaten: [
       line(
@@ -176,7 +209,7 @@ export const HOLIDAY_SCRIPTS: Record<string, Script> = {
     intro: [
       line(
         null,
-        "Floor 20. You take one step and your foot slides. Is that ice?",
+        "Floor {floor}. You take one step and your foot slides. Is that ice?",
       ),
       line(
         null,
@@ -192,6 +225,18 @@ export const HOLIDAY_SCRIPTS: Record<string, Script> = {
       line(
         "Sonic",
         "It is, Amy! Right after I race this challenger. Ready? Try to keep up!",
+        SONIC.both,
+      ),
+    ],
+    rematch: [
+      line(
+        "Sonic",
+        "What took you so long? I've been down here for ages!",
+        SONIC.sonic,
+      ),
+      line(
+        "Sonic",
+        "You slipped past me once. That's my move! Rematch, right now!",
         SONIC.both,
       ),
     ],
@@ -213,7 +258,7 @@ export const HOLIDAY_SCRIPTS: Record<string, Script> = {
     intro: [
       line(
         null,
-        "Floor 20. A string of colored lights flickers on in the dark.",
+        "Floor {floor}. A string of colored lights flickers on in the dark.",
       ),
       line("Nanami", "Please mind the cord.", NANAMI.close),
       line(
@@ -227,6 +272,18 @@ export const HOLIDAY_SCRIPTS: Record<string, Script> = {
         NANAMI.close,
       ),
       line("Nanami", "So let's keep this brief.", NANAMI.close),
+    ],
+    rematch: [
+      line(
+        "Nanami",
+        "You again. I was told this floor needed decorating as well.",
+        NANAMI.close,
+      ),
+      line(
+        "Nanami",
+        "Leaving work unfinished only creates more of it. Shall we?",
+        NANAMI.wide,
+      ),
     ],
     beaten: [
       line("Nanami", "Good. That means I can go home.", NANAMI.close),
@@ -242,9 +299,29 @@ export const HOLIDAY_SCRIPTS: Record<string, Script> = {
 export const holidayOn = (now: Date = new Date()): boolean =>
   now < HOLIDAY.ends;
 
-/** A scene's lines. Empty for a card without a script. */
-export const sceneLines = (card: string, part: ScenePart): SceneLine[] =>
-  HOLIDAY_SCRIPTS[card]?.[part] ?? [];
+/**
+ * Whether a run walking in to face a boss meets a Christmas card there: from
+ * the takeover floor down, until it has won one. One card a run.
+ */
+export const guestDue = (
+  run: { depth: number; gifts?: string[] },
+  now: Date = new Date(),
+): boolean =>
+  run.depth >= HOLIDAY.floor && !run.gifts?.length && holidayOn(now);
+
+/**
+ * A scene's lines, as said on the floor it plays on. Empty for a card without
+ * a script.
+ */
+export const sceneLines = (
+  card: string,
+  part: ScenePart,
+  floor: number,
+): SceneLine[] =>
+  (HOLIDAY_SCRIPTS[card]?.[part] ?? []).map((line) => ({
+    ...line,
+    text: line.text.replace("{floor}", String(floor)),
+  }));
 
 /**
  * Which card takes the floor: one the player doesn't have yet while there is

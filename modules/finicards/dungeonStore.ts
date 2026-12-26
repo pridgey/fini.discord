@@ -5,11 +5,7 @@ import type {
   V2UserCardRecord,
 } from "../../types/PocketbaseTablesV2";
 import { pb } from "../../utilities/pocketbase";
-import {
-  V2_USER_CARD,
-  getCardDefinitions,
-  loadLineupByIds,
-} from "./cardStore";
+import { V2_USER_CARD, getCardDefinitions, loadLineupByIds } from "./cardStore";
 import { getDeck, loadDeck, unplayableReason } from "./decks";
 import { dealHandFromDeck } from "./draw";
 import { summariseRun } from "./dungeonStats";
@@ -37,9 +33,8 @@ import {
 } from "./dungeon";
 import type { BattleCard } from "./types";
 import {
-  HOLIDAY,
   HOLIDAY_SCRIPTS,
-  holidayOn,
+  guestDue,
   pickHolidayCard,
   sceneLines,
 } from "./holiday";
@@ -175,16 +170,18 @@ const roomSource = async (run?: V2DungeonRunRecord): Promise<RoomSource> => {
 const GUEST_TRIES = 3;
 
 /**
- * Hands the floor to a Christmas card, when the run has just walked onto the
- * floor they take over and they're still around (`holiday.ts`). A run only
- * gets one go at it, so a failed read is tried again; if it keeps failing the
- * boss that was there stays, and the run is never stuck for the event.
+ * Hands the floor to a Christmas card, when the run has just walked in on a
+ * boss and one is due (`holiday.ts`): the one it slipped past, if it has met
+ * one. A failed read is tried again; if it keeps failing the boss that was
+ * there stays, and the run is never stuck for the event.
  */
 const withHolidayGuest = async (
   run: V2DungeonRunRecord,
   state: DungeonState,
 ): Promise<DungeonState> => {
-  if (state.depth !== HOLIDAY.floor || !holidayOn()) return state;
+  const { room } = state;
+  if (room.kind !== "fight" || room.tier !== "boss" || !guestDue(state))
+    return state;
   for (let attempt = 1; attempt <= GUEST_TRIES; attempt++) {
     try {
       // One after the other: the client cancels a read that matches one
@@ -201,12 +198,12 @@ const withHolidayGuest = async (
           fields: "card",
           requestKey: null,
         });
-      const guest = pickHolidayCard(
-        definitions.filter(
-          (row) => !!HOLIDAY_SCRIPTS[row.id ?? ""] && !!row.art,
-        ),
-        new Set(copies.map((copy) => copy.card)),
+      const cards = definitions.filter(
+        (row) => !!HOLIDAY_SCRIPTS[row.id ?? ""] && !!row.art,
       );
+      const guest =
+        cards.find((row) => row.id === state.rival) ??
+        pickHolidayCard(cards, new Set(copies.map((copy) => copy.card)));
       return guest ? takeOver(state, enemyCard(guest), source) : state;
     } catch (error) {
       console.error(`The Christmas takeover failed (try ${attempt}):`, error);
@@ -406,7 +403,8 @@ export const act = async (
           advanceScene(
             state,
             state.scene
-              ? sceneLines(state.scene.card, state.scene.part).length
+              ? sceneLines(state.scene.card, state.scene.part, state.depth)
+                  .length
               : 0,
             action.skip,
           ),
