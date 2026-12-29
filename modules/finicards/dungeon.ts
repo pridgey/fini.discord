@@ -558,6 +558,11 @@ export type DungeonState = {
   /** Guest bosses' cards won, by definition id. Banked like `loot`. */
   gifts?: string[];
   /**
+   * The ability each guest fought with, by definition id: its card keeps it.
+   * Absent for a gift won before this was tracked.
+   */
+  giftKeywords?: Record<string, string>;
+  /**
    * A guest boss met and not beaten yet, by definition id: slipped past with a
    * ward, it can come back for a rematch on a later boss floor.
    */
@@ -2173,6 +2178,10 @@ export const playFight = (
       const random = source.random ?? Math.random;
       if (next.room.guest) {
         next.gifts = [...(next.gifts ?? []), next.room.guest];
+        next.giftKeywords = {
+          ...next.giftKeywords,
+          [next.room.guest]: next.room.enemy.keyword,
+        };
         delete next.rival;
         next.scene = { card: next.room.guest, part: "beaten", at: 0 };
         lines.push(

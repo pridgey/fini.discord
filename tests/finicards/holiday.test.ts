@@ -117,6 +117,11 @@ describe("the Christmas takeover", () => {
     const won = playFight(ready(), card("strong", [99, 99, 99]), source);
     expect(won.result).toBe("won");
     expect(won.state.gifts).toEqual([FRIEREN]);
+    // The card keeps the ability it fought with, and a boss always has one.
+    const { room } = ready();
+    if (room.kind !== "fight") throw new Error("not a fight");
+    expect(room.enemy.keyword).not.toBe("");
+    expect(won.state.giftKeywords).toEqual({ [FRIEREN]: room.enemy.keyword });
     expect(won.state.loot).toEqual([]);
     expect(won.state.bossesWon).toBe(1);
     expect(won.state.scene).toEqual({ card: FRIEREN, part: "beaten", at: 0 });

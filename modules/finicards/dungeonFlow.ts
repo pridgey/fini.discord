@@ -85,12 +85,14 @@ const grantLoot = async (
 /**
  * Grants the guest bosses' cards a run won. They're inactive, so they are
  * looked up past the pool, and given whatever else is out there: the player
- * was shown the card they were fighting for.
+ * was shown the card they were fighting for. For the same reason each keeps the
+ * ability it fought with; one won before that was tracked rolls its own.
  */
 const grantGifts = async (
   run: V2DungeonRunRecord,
   party: WagerParty,
   gifts: string[],
+  keywords: Record<string, string> = {},
 ): Promise<BattleCard[]> => {
   if (gifts.length === 0) return [];
   const definitions = await getCardDefinitions({ includeInactive: true });
@@ -107,7 +109,7 @@ const grantGifts = async (
       identifier: `${party.username}-${party.servername}`,
       definitionId: id,
       foil: Math.random() < FOIL_CHANCE,
-      keyword: rollCopyKeyword(definition.rarity),
+      keyword: keywords[id] ?? rollCopyKeyword(definition.rarity),
       acquiredFrom: "dungeon",
     });
     cards.push(toBattleCard({ ...record, definition }));
@@ -152,7 +154,12 @@ export const settleRun = async (
   const payout = payoutFor(progress?.geld ?? 0, run.state === "failed");
   // Guests' cards first, so they lead the summary.
   const cards = [
-    ...(await grantGifts(run, party, progress?.gifts ?? [])),
+    ...(await grantGifts(
+      run,
+      party,
+      progress?.gifts ?? [],
+      progress?.giftKeywords,
+    )),
     ...(await grantLoot(run, party, progress?.loot ?? [])),
   ];
   const carried = progress?.items ?? [];

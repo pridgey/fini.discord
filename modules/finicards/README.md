@@ -657,8 +657,9 @@ Until midnight in Denver as January 1, 2027 begins, the boss of floor 20 is
 replaced by one of five Christmas alt arts. It happens as the run walks in, so
 the doors on 19 give nothing away: a short visual novel scene plays (`Next`,
 `Skip`), then the fight, at a boss's usual strength. Beating it wins that card
-in place of the boss's usual drop, banked like one, and the run goes on as
-normal. A player meets the cards they don't have first.
+in place of the boss's usual drop, banked like one, with the ability it fought
+with, and the run goes on as normal. A player meets the cards they don't have
+first.
 
 A ward gets a run past the guest without the card, so the same guest comes back
 on each later boss floor, as strong as a boss there is, until it's beaten or the
