@@ -726,7 +726,11 @@ export const answerFromServer = async (
       messages: [
         {
           role: "system",
-          content: buildServerAnswerPrompt(serverSearch, found.excerpts),
+          content: buildServerAnswerPrompt(
+            serverSearch,
+            found.excerpts,
+            found.unsaid,
+          ),
         },
         { role: "user", content: question },
       ],

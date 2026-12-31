@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { CONVERSATION_GAP_MS, messageLine, splitIntoChunks } from "./chunks";
 import { SEARCH_DB_PATH } from "./config";
+import type { PersonName } from "./speakers";
 import type { Chunk, RawUser, StoredMessage } from "./types";
 
 type MessageRow = {
@@ -64,6 +65,18 @@ const SCHEMA = `
   );
   CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
+
+/**
+ * Limits a search to pieces with a message from one of the given people. Takes
+ * a JSON list of their ids, or null for everyone.
+ */
+const BY_AUTHORS = `(?3 IS NULL OR chunks.id IN (
+  SELECT piece.id FROM chunks piece, json_each(piece.message_ids) said
+  JOIN messages ON messages.id = said.value
+  WHERE messages.author_id IN (SELECT value FROM json_each(?3))))`;
+
+const authorList = (authorIds?: string[]) =>
+  authorIds?.length ? JSON.stringify(authorIds) : null;
 
 /**
  * The index on disk: messages, the searchable pieces made from them, and who
@@ -139,6 +152,17 @@ export class SearchStore {
       )
       .all(guildId)
       .filter(({ nickname }) => /\p{L}{3}/u.test(nickname));
+  }
+
+  /** Every name people go by, with whose it is. */
+  names(guildId: string): PersonName[] {
+    return this.db
+      .query<PersonName, [string]>(
+        `SELECT id, name FROM users WHERE guild_id = ?1
+         UNION SELECT id, nick FROM users WHERE guild_id = ?1 AND nick IS NOT NULL
+         UNION SELECT user_id, nickname FROM nicknames WHERE guild_id = ?1`,
+      )
+      .all(guildId);
   }
 
   setNickname(guildId: string, nickname: string, user: RawUser) {
@@ -492,19 +516,25 @@ export class SearchStore {
   /**
    * The pieces closest in meaning, best first.
    * @param since Only pieces from after this time
+   * @param authorIds Only pieces these people wrote some of; empty for anyone
    */
   nearest(
     query: Float32Array,
     channelIds: string[],
     limit: number,
     since = 0,
+    authorIds?: string[],
   ): Chunk[] {
     const rows = this.db
-      .query<{ id: number; vector: Uint8Array }, [number, string]>(
+      .query<
+        { id: number; vector: Uint8Array },
+        [number, string, string | null]
+      >(
         `SELECT id, vector FROM chunks WHERE vector IS NOT NULL
-         AND end_ts >= ? AND channel_id IN (SELECT value FROM json_each(?))`,
+         AND end_ts >= ?1 AND channel_id IN (SELECT value FROM json_each(?2))
+         AND ${BY_AUTHORS}`,
       )
-      .iterate(since, JSON.stringify(channelIds));
+      .iterate(since, JSON.stringify(channelIds), authorList(authorIds));
 
     const scored: { id: number; score: number }[] = [];
     for (const { id, vector } of rows) {
@@ -517,8 +547,16 @@ export class SearchStore {
     return this.chunksById(scored.slice(0, limit).map(({ id }) => id));
   }
 
-  /** The pieces sharing the rarest words, best first. */
-  matching(words: string[], channelIds: string[], limit: number): Chunk[] {
+  /**
+   * The pieces sharing the rarest words, best first.
+   * @param authorIds Only pieces these people wrote some of; empty for anyone
+   */
+  matching(
+    words: string[],
+    channelIds: string[],
+    limit: number,
+    authorIds?: string[],
+  ): Chunk[] {
     if (!words.length) return [];
     const match = words
       .map((word) => `"${word.replaceAll('"', '""')}"`)
@@ -526,14 +564,15 @@ export class SearchStore {
     return this.db
       .query<
         { id: number; channel_id: string; message_ids: string },
-        [string, string, number]
+        [string, string, string | null, number]
       >(
         `SELECT chunks.id, channel_id, message_ids FROM chunks_fts
          JOIN chunks ON chunks.id = chunks_fts.rowid
-         WHERE chunks_fts MATCH ? AND channel_id IN (SELECT value FROM json_each(?))
-         ORDER BY bm25(chunks_fts) LIMIT ?`,
+         WHERE chunks_fts MATCH ?1 AND channel_id IN (SELECT value FROM json_each(?2))
+         AND ${BY_AUTHORS}
+         ORDER BY bm25(chunks_fts) LIMIT ?4`,
       )
-      .all(match, JSON.stringify(channelIds), limit)
+      .all(match, JSON.stringify(channelIds), authorList(authorIds), limit)
       .map(this.toChunk);
   }
 

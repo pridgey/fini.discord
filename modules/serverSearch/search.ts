@@ -1,5 +1,6 @@
 import { daysAgo, messageLine } from "./chunks";
 import { embedQuery } from "./embed";
+import { findSpeakers } from "./speakers";
 import type { SearchStore } from "./store";
 import type { Chunk, StoredMessage } from "./types";
 
@@ -15,6 +16,9 @@ import type { Chunk, StoredMessage } from "./types";
 const BY_MEANING = 20;
 const BY_KEYWORD = 16;
 
+/** Room for messages that only share a related word, on top of the rest. */
+const BY_RELATED = 12;
+
 /** Room kept for recent chat, which is what most questions are about. */
 const BY_RECENT_MEANING = 12;
 const RECENT_DAYS = 60;
@@ -27,7 +31,7 @@ const EXCERPT_CHARS = 300;
 
 /** Too common in questions to be worth matching on. */
 const STOP_WORDS = new Set(
-  "a about an and any anyone are as asked at be been but by can could did do does doing else ever fini for from get give gave had has have he her hey him his how i if in is it its just know last like me my of on or our said say says she so someone talk talked talking tell that the their them there they thing this time to told up us was we were what when where which who whos whose why will with would you your".split(
+  "a about an and any anyone are as asked at be been but by can could did do does doing else ever fini for from get give gave had has have he her hey him his how i if in is it its just know last like me mention mentioned my of on or our said say says she so someone talk talked talking tell that the their them there they thing this time to told up us was we were what when where which who whos whose why will with would you your".split(
     " ",
   ),
 );
@@ -37,6 +41,8 @@ export type SearchContext = {
   guildId: string;
   /** Already checked: only channels this answer may draw on. */
   channelIds: string[];
+  /** Thinks of other words for a topic. Left out, only its own are matched. */
+  relatedTerms?: (topic: string) => Promise<string[]>;
 };
 
 export type SearchResult = {
@@ -46,6 +52,8 @@ export type SearchResult = {
   excerpts: string;
   /** The first message of the closest pieces, for when there's no model to answer. */
   closest: StoredMessage[];
+  /** Set when the people asked about never use the question's own words. */
+  unsaid?: { by: string[]; words: string[] };
   /** The question with its references filled in, when that differed. */
   standalone?: string;
 };
@@ -70,6 +78,28 @@ export const keywords = (
   return [...new Set(found)];
 };
 
+/** The start of a word that its other forms share: "gooning" and "gooner". */
+const stem = (word: string) =>
+  word.length > 4 ? word.replace(/(?:ing|ers?|ed|es|s)$/, "") : word;
+
+/**
+ * Whether any message uses one of the words, in any form. Checked here because
+ * the model, shown a message about the same thing, said the word was in it.
+ */
+export const usesAny = (
+  messages: Pick<StoredMessage, "text">[],
+  words: string[],
+): boolean => {
+  const stems = words.map(stem);
+  return messages.some(({ text }) =>
+    (text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []).some((said) =>
+      stems.some((start) =>
+        start.length > 2 ? said.startsWith(start) : said === start,
+      ),
+    ),
+  );
+};
+
 /** The best pieces, up to a number of messages. */
 export const takeMessages = (chunks: Chunk[], budget: number): Chunk[] => {
   const seen = new Set<string>();
@@ -78,6 +108,18 @@ export const takeMessages = (chunks: Chunk[], budget: number): Chunk[] => {
     messageIds.forEach((id) => seen.add(id));
     return true;
   });
+};
+
+/**
+ * The best of each list, then the second best, and so on. Related words come
+ * closest first; ranked together, a rare but barely related one won.
+ */
+export const takeTurns = (lists: Chunk[][]): Chunk[] => {
+  const longest = Math.max(0, ...lists.map(({ length }) => length));
+  const turns = Array.from({ length: longest }, (_, i) =>
+    lists.flatMap((list) => list[i] ?? []),
+  ).flat();
+  return [...new Map(turns.map((chunk) => [chunk.id, chunk])).values()];
 };
 
 /** Lays the pieces out as dated conversations, dropping what overlaps. */
@@ -116,12 +158,16 @@ export const formatDate = (ts: number): string => dateFormat.format(ts);
 /**
  * Finds the conversations most likely to answer a question, by meaning and by
  * keyword. If the embedding server is down, keywords alone still work.
+ *
+ * Asked what someone said, it looks only at conversations they were part of,
+ * and leaves their name out of the search. Otherwise the name outweighs the
+ * topic, and brings back whatever was said to or about them.
  * @param question What was asked, in the asker's own words
  * @param standalone The same question with its references filled in, for one
  *   like "who was that?" that means nothing without the chat before it
  */
 export const searchMessages = async (
-  { store, guildId, channelIds }: SearchContext,
+  { store, guildId, channelIds, relatedTerms }: SearchContext,
   question: string,
   standalone = question,
 ): Promise<SearchResult> => {
@@ -129,15 +175,26 @@ export const searchMessages = async (
   const queries = [...new Set([question.trim(), standalone.trim()])].filter(
     Boolean,
   );
+  // "What did he say?" only names him once its references are filled in, so
+  // whoever either version names counts for both.
+  const people = store.names(guildId);
+  const asked = queries.map((query) => findSpeakers(query, people));
+  const speakers = [...new Set(asked.flatMap(({ ids }) => ids))];
+  const topics = [...new Set(asked.map(({ topic }) => topic))];
+  const nicknames = store.nicknames(guildId);
+
+  // The last is the one that stands on its own.
+  const topic = topics.at(-1) ?? "";
+  const topicWords = keywords(topic, nicknames);
 
   const lists = (
     await Promise.all(
-      queries.map(async (query) => {
+      topics.map(async (topic) => {
         try {
-          const vector = await embedQuery(query);
+          const vector = await embedQuery(topic);
           return [
             takeMessages(
-              store.nearest(vector, channelIds, CANDIDATES),
+              store.nearest(vector, channelIds, CANDIDATES, 0, speakers),
               BY_MEANING,
             ),
             takeMessages(
@@ -146,6 +203,7 @@ export const searchMessages = async (
                 channelIds,
                 CANDIDATES,
                 daysAgo(RECENT_DAYS),
+                speakers,
               ),
               BY_RECENT_MEANING,
             ),
@@ -157,12 +215,47 @@ export const searchMessages = async (
       }),
     )
   ).flat();
-  const nicknames = store.nicknames(guildId);
-  for (const query of queries) {
+  for (const topic of topics) {
     lists.push(
       takeMessages(
-        store.matching(keywords(query, nicknames), channelIds, CANDIDATES),
+        store.matching(
+          keywords(topic, nicknames),
+          channelIds,
+          CANDIDATES,
+          speakers,
+        ),
         BY_KEYWORD,
+      ),
+    );
+  }
+
+  /*
+   * Other words are only looked for when the question's own turned up nothing.
+   * Otherwise they cost three seconds, and bring in more that's off the topic
+   * for the model to mix up.
+   */
+  const ownWordsFound = usesAny(
+    lists
+      .flat()
+      .flatMap(({ messageIds }) => store.byIds(messageIds))
+      .filter(
+        ({ authorId }) => !speakers.length || speakers.includes(authorId),
+      ),
+    topicWords,
+  );
+  const terms =
+    relatedTerms && topicWords.length && !ownWordsFound
+      ? (await relatedTerms(topic)).filter((term) => !topicWords.includes(term))
+      : [];
+  if (terms.length) {
+    const found = new Set(lists.flat().map(({ id }) => id));
+    const perTerm = terms.map((term) =>
+      store.matching([term], channelIds, CANDIDATES, speakers),
+    );
+    lists.push(
+      takeMessages(
+        takeTurns(perTerm).filter(({ id }) => !found.has(id)),
+        BY_RELATED,
       ),
     );
   }
@@ -170,11 +263,25 @@ export const searchMessages = async (
   const chunks = [
     ...new Map(lists.flat().map((chunk) => [chunk.id, chunk])).values(),
   ];
+  const excerpts = buildExcerpts(chunks, store, nameOf);
+  const theirs = excerpts.messages.filter(({ authorId }) =>
+    speakers.includes(authorId),
+  );
   return {
     standalone: queries[1],
-    ...buildExcerpts(chunks, store, nameOf),
-    closest: chunks
-      .slice(0, 3)
-      .flatMap(({ messageIds }) => store.byIds(messageIds.slice(0, 1))),
+    ...excerpts,
+    ...(speakers.length &&
+      topicWords.length &&
+      !usesAny(theirs, topicWords) && {
+        unsaid: { by: speakers.map(nameOf), words: topicWords },
+      }),
+    closest: chunks.slice(0, 3).flatMap(({ messageIds }) => {
+      const messages = store.byIds(messageIds);
+      return (
+        messages.find(({ authorId }) => speakers.includes(authorId)) ??
+        messages[0] ??
+        []
+      );
+    }),
   };
 };

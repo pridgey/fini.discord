@@ -1,6 +1,7 @@
 import type { Message } from "discord.js";
 import type { ServerSearch } from "./answer";
 import { isSearchEnabled } from "./config";
+import { relatedTerms } from "./expand";
 import { searchMessages } from "./search";
 import { searchStore } from "./store";
 import { isAgeRestricted, searchableChannels } from "./visibility";
@@ -38,6 +39,7 @@ export const serverSearchFor = (message: Message): ServerSearch | undefined => {
             store,
             guildId: guild.id,
             channelIds: searchableChannels(guild, store, ageRestricted),
+            relatedTerms,
           },
           question,
           standalone,

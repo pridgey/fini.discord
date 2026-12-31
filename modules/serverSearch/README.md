@@ -15,6 +15,13 @@ separated) replaces that, and an empty value turns it off.
    of a web search.
 3. **Search.** The closest runs by meaning, plus the best by keyword. Discord's
    own search was tried first and needs every word to appear in the message.
+   If nothing uses the question's own words, the big model suggests others, so
+   slang finds plain wording (`expand.ts`). That adds about three seconds, and
+   is skipped if the model is down.
+
+   Asked what someone said ("when did Sam last talk about boats?"), it only
+   looks at conversations they wrote in (`speakers.ts`). Names it should know
+   someone by are added with `/server-search nickname`.
 4. **Answer.** The big model answers from what was found and cites messages by
    number. Code turns those into names, dates and links. If that model is down,
    Fini sends links to the closest messages instead of guessing.

@@ -27,6 +27,7 @@ import {
 import { getAvailableTools } from "../modules/aiChat/llamaTools";
 import type { ServerSearch } from "../modules/serverSearch/answer";
 import { searchServers } from "../modules/serverSearch/config";
+import { relatedTerms } from "../modules/serverSearch/expand";
 import { searchMessages } from "../modules/serverSearch/search";
 import { searchStore } from "../modules/serverSearch/store";
 
@@ -48,6 +49,7 @@ const context = {
   store,
   guildId,
   channelIds: store.channels(guildId).map(({ id }) => id),
+  relatedTerms,
 };
 const serverSearch: ServerSearch = {
   guildId,

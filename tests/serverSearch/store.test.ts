@@ -143,6 +143,27 @@ describe("SearchStore", () => {
     ).toEqual([["90"], ["1"]]);
   });
 
+  it("can be limited to conversations someone wrote in", () => {
+    store.save([
+      message(1, "apple"),
+      message(90, "apple", { authorId: "u2" }),
+      message(91, "pie"),
+    ]);
+    for (const { id, text } of store.waiting(10)) {
+      store.setVector(id, text, normalize([1, 0]));
+    }
+    const ids = (chunks: { messageIds: string[] }[]) =>
+      chunks.map(({ messageIds }) => messageIds);
+
+    expect(ids(store.matching(["apple"], ["c1"], 5, ["u2"]))).toEqual([
+      ["90", "91"],
+    ]);
+    expect(ids(store.nearest(normalize([1, 0]), ["c1"], 5, 0, ["u2"]))).toEqual(
+      [["90", "91"]],
+    );
+    expect(store.matching(["apple"], ["c1"], 5, [])).toHaveLength(2);
+  });
+
   it("deletes everything from someone who opts out, and stores no more", () => {
     store.save([message(1, "apple", { authorId: "u2" }), message(2, "pear")]);
 

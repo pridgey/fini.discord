@@ -13,8 +13,12 @@ import { applyEvent } from "../../modules/serverSearch/live";
 import {
   buildExcerpts,
   keywords,
+  searchMessages,
   takeMessages,
+  takeTurns,
+  usesAny,
 } from "../../modules/serverSearch/search";
+import { parseTerms } from "../../modules/serverSearch/expand";
 import { SearchStore } from "../../modules/serverSearch/store";
 import type {
   RawMessage,
@@ -118,6 +122,105 @@ describe("takeMessages", () => {
       (messageIds, id) => ({ id, channelId: "c1", messageIds }),
     );
     expect(takeMessages(pieces, 4).map(({ id }) => id)).toEqual([0, 1, 2]);
+  });
+});
+
+describe("takeTurns", () => {
+  it("takes the best of each list first, without repeats", () => {
+    const piece = (id: number) => ({ id, channelId: "c1", messageIds: [] });
+    expect(
+      takeTurns([[1, 2, 3].map(piece), [], [4, 1].map(piece)]).map(
+        ({ id }) => id,
+      ),
+    ).toEqual([1, 4, 2, 3]);
+  });
+});
+
+describe("usesAny", () => {
+  it("counts other forms of a word, but not a word inside another", () => {
+    expect(usesAny([{ text: "a Sailor!" }], ["sailing"])).toBe(true);
+    expect(usesAny([{ text: "assailed" }], ["sailing"])).toBe(false);
+  });
+});
+
+describe("parseTerms", () => {
+  it("tidies the list, and copes with a reply that isn't one", () => {
+    expect(parseTerms('{"terms":["Boat "," boat","!",3,"ship"]}')).toEqual([
+      "boat",
+      "ship",
+    ]);
+    expect(parseTerms('{"terms":["cut off')).toEqual([]);
+    expect(parseTerms("{}")).toEqual([]);
+  });
+});
+
+describe("searchMessages", () => {
+  const realFetch = globalThis.fetch;
+  beforeAll(() => {
+    // No embedding server, so only words are matched.
+    globalThis.fetch = (async () => {
+      throw new Error("offline");
+    }) as unknown as typeof fetch;
+  });
+  afterAll(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  const setUp = () => {
+    const store = new SearchStore(":memory:");
+    store.rememberUser("g1", { id: "u1", username: "Sam" });
+    store.rememberUser("g1", { id: "u2", username: "Robin" });
+    store.save([
+      stored("1", { text: "bought a yacht" }),
+      stored("9000", { text: "my yacht sank", authorId: "u2" }),
+      stored("18000", { text: "boat day" }),
+    ]);
+    return { store, guildId: "g1", channelIds: ["c1"] };
+  };
+  const ids = async (question: string, terms?: string[]) =>
+    (
+      await searchMessages(
+        { ...setUp(), ...(terms && { relatedTerms: async () => terms }) },
+        question,
+      )
+    ).messages.map(({ id }) => id);
+
+  it("adds messages that only use a related word", async () => {
+    expect(await ids("anything about a ship?")).toEqual([]);
+    expect(await ids("anything about a ship?", ["yacht"])).toEqual([
+      "1",
+      "9000",
+    ]);
+  });
+
+  it("leaves related words out when the question's own were found", async () => {
+    expect(await ids("anything about a boat?", ["yacht"])).toEqual(["18000"]);
+  });
+
+  it("keeps related words to the person asked about", async () => {
+    expect(await ids("what did Robin say about a boat?", ["yacht"])).toEqual([
+      "9000",
+    ]);
+  });
+
+  it("notes when the person never used the word themselves", async () => {
+    const search = async (question: string) =>
+      (
+        await searchMessages(
+          { ...setUp(), relatedTerms: async () => ["yacht"] },
+          question,
+        )
+      ).unsaid;
+    expect(await search("what did Robin say about a boat?")).toEqual({
+      by: ["Robin"],
+      words: ["boat"],
+    });
+    expect(await search("what did Sam say about boats?")).toBeUndefined();
+    expect(await search("who has a boat?")).toBeUndefined();
+  });
+
+  it("doesn't look for other words when there is no topic", async () => {
+    expect(await ids("what did Robin say?", ["yacht"])).toEqual([]);
   });
 });
 
