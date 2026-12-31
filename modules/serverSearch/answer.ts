@@ -16,6 +16,22 @@ export type ServerSearch = {
 };
 
 /**
+ * The nicknames of people who come up in some text, by either name.
+ *
+ * Given everyone's, the model once credited a message to someone who had never
+ * written one, and was only in the list.
+ */
+export const nicknamesIn = (
+  text: string,
+  nicknames: ServerSearch["nicknames"],
+): ServerSearch["nicknames"] => {
+  const lower = text.toLowerCase();
+  return nicknames.filter(({ nickname, name }) =>
+    [nickname, name].some((known) => lower.includes(known.toLowerCase())),
+  );
+};
+
+/**
  * What the model is told when answering from the server's messages.
  *
  * The line about what isn't shown is there because in testing, asked whether

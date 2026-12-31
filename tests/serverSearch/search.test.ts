@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
   extractCitations,
   formatLinks,
+  nicknamesIn,
 } from "../../modules/serverSearch/answer";
 import {
   readableText,
@@ -247,6 +248,15 @@ describe("extractCitations", () => {
       text: "Nope.",
       cited: [],
     });
+  });
+});
+
+describe("nicknamesIn", () => {
+  it("leaves out people who don't come up", () => {
+    const bobby = { nickname: "Bobby", name: "robin_h" };
+    const others = [bobby, { nickname: "Skip", name: "Alex" }];
+    expect(nicknamesIn("[1] robin_h: hello", others)).toEqual([bobby]);
+    expect(nicknamesIn("what did bobby say?", others)).toEqual([bobby]);
   });
 });
 

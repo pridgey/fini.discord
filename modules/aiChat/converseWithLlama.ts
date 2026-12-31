@@ -45,6 +45,7 @@ import {
   buildServerAnswerPrompt,
   extractCitations,
   formatLinks,
+  nicknamesIn,
   type ServerSearch,
 } from "../serverSearch/answer";
 import type { SearchResult } from "../serverSearch/search";
@@ -727,7 +728,13 @@ export const answerFromServer = async (
         {
           role: "system",
           content: buildServerAnswerPrompt(
-            serverSearch,
+            {
+              askerName: serverSearch.askerName,
+              nicknames: nicknamesIn(
+                `${question}\n${found.excerpts}`,
+                serverSearch.nicknames,
+              ),
+            },
             found.excerpts,
             found.unsaid,
           ),
