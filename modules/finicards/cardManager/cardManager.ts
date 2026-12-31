@@ -149,12 +149,6 @@ const COLOUR_TAGS = new Set([
 const SAFE_KEY = /^[a-z0-9][a-z0-9_-]{0,80}$/i;
 const SAFE_FILE = /^[a-z0-9][a-z0-9._-]*\.(jpe?g|png|webp)$/i;
 
-// The page asks for a card's four previews and its artwork at once, and each
-// of those reads the same record. Pocketbase's client cancels a request when
-// an identical one starts, which is right for a search box and wrong here:
-// most of the previews came back cancelled.
-pb.autoCancellation(false);
-
 const collection = () =>
   pb.collection<V2CardDefinitionRecord>("v2_card_definition");
 
