@@ -8,14 +8,18 @@ import {
   type LlamaBackend,
 } from "./llamaConfig";
 import {
+  asksAboutServer,
   isHeavyAvailable,
   rememberTier,
   routeMessage,
   type PreviousExchange,
 } from "./routeModel";
 import {
+  SERVER_SEARCH_TOOL_NAME,
+  buildServerSearchTool,
   executeToolCall,
   getAvailableTools,
+  parseToolArguments,
   type LlamaToolCall,
   type LlamaToolDefinition,
 } from "./llamaTools";
@@ -37,6 +41,13 @@ import {
 } from "./systemPrompt";
 import { AIConverseProps } from "./types";
 import { readImage, withImageNote } from "./imageNote";
+import {
+  buildServerAnswerPrompt,
+  extractCitations,
+  formatLinks,
+  type ServerSearch,
+} from "../serverSearch/answer";
+import type { SearchResult } from "../serverSearch/search";
 
 /**
  * Talks to the llama.cpp server running locally next to the bot, using its
@@ -178,6 +189,13 @@ const RETRIEVAL_TURN_CHARS = 300;
  * pass still receives the untrimmed text.
  */
 const RETRIEVAL_TOOL_RESULT_CHARS = 600;
+
+/**
+ * How long the big model gets to answer from the server's messages. Shorter
+ * than {@link REQUEST_TIMEOUT_MS} because there is something useful to send
+ * instead: links to what was found.
+ */
+const SERVER_ANSWER_TIMEOUT_MS = 120_000;
 
 /** How long we'll wait to find out whether the server is up at all. */
 const HEALTH_TIMEOUT_MS = 2_000;
@@ -490,14 +508,19 @@ const trimToolResult = (turn: LlamaMessage): LlamaMessage => {
  * @param tools The tools llama.cpp is currently exposing
  * @param backend Which model makes the decision
  * @param hasImage Whether the newest turn carries an image
- * @returns Assistant and tool turns to append before answering, possibly empty
+ * @param searchServer Looks through the server's messages, where that's on.
+ *   Finding something ends retrieval on the spot, so no later round can put
+ *   what people said into a web search.
+ * @returns Assistant and tool turns to append before answering, possibly
+ *   empty, and what the server search found if it was used
  */
 const runRetrieval = async (
   conversation: LlamaMessage[],
   tools: LlamaToolDefinition[],
   backend: LlamaBackend,
   hasImage: boolean,
-): Promise<LlamaMessage[]> => {
+  searchServer?: (standalone?: string) => Promise<SearchResult>,
+): Promise<{ turns: LlamaMessage[]; found?: SearchResult }> => {
   const turns: LlamaMessage[] = [];
 
   try {
@@ -519,7 +542,7 @@ const runRetrieval = async (
         ...turns.map(trimToolResult),
         {
           role: "system" as const,
-          content: buildRetrievalPrompt(new Date(), hasImage),
+          content: buildRetrievalPrompt(new Date(), hasImage, !!searchServer),
         },
       ];
 
@@ -573,6 +596,17 @@ const runRetrieval = async (
         toolCalls.map((call) => call.function.name),
       );
 
+      const serverCall = toolCalls.find(
+        (call) => call.function.name === SERVER_SEARCH_TOOL_NAME,
+      );
+      if (serverCall && searchServer) {
+        const { question } = parseToolArguments(serverCall.function.arguments);
+        const found = await searchServer(
+          typeof question === "string" ? question : undefined,
+        );
+        return { turns: [], found };
+      }
+
       /*
        * The assistant turn is kept for its tool_calls but stripped of prose.
        * Anything it wrote was reasoning for a step the user never sees, and
@@ -594,10 +628,131 @@ const runRetrieval = async (
 
     // A half-finished round would leave an assistant turn asking for tools with
     // no tool turn answering it, which some chat templates reject outright.
-    return turns.at(-1)?.role === "assistant" ? turns.slice(0, -1) : turns;
+    return {
+      turns: turns.at(-1)?.role === "assistant" ? turns.slice(0, -1) : turns,
+    };
   }
 
-  return turns;
+  return { turns };
+};
+
+/**
+ * Gathers what the answer needs: the server's messages when the question is
+ * about people here, or else whatever tools Gemma picks.
+ *
+ * Exported for the evals.
+ * @param message What the user just said
+ * @param conversation History plus the message, as retrieval reads it
+ * @param tools The tools on offer, without the server search
+ * @param hasImage Whether the newest turn carries an image
+ * @param serverSearch Set where searching the server is on
+ */
+export const retrieve = async (
+  message: string,
+  conversation: LlamaMessage[],
+  tools: LlamaToolDefinition[],
+  hasImage: boolean,
+  serverSearch?: Pick<ServerSearch, "people" | "search">,
+): Promise<{ turns: LlamaMessage[]; found?: SearchResult }> => {
+  const aboutServer =
+    serverSearch && !hasImage
+      ? await asksAboutServer(message, serverSearch.people)
+      : "no";
+
+  if (serverSearch && aboutServer === "yes") {
+    try {
+      return { turns: [], found: await serverSearch.search(message) };
+    } catch (err) {
+      console.error("Server search failed, answering without it:", err);
+      return { turns: [] };
+    }
+  }
+
+  const mayBe = serverSearch && aboutServer === "maybe";
+  const offered = mayBe
+    ? [...tools, buildServerSearchTool(serverSearch.people)]
+    : tools;
+  if (!offered.length) return { turns: [] };
+
+  // Always on the light model. Deciding whether to search is a short job Gemma
+  // got right 5 times out of 5 in testing, in 4-7 seconds; on the bigger model
+  // the same step took 7-16.
+  return runRetrieval(
+    conversation,
+    offered,
+    LIGHT_BACKEND,
+    hasImage,
+    mayBe
+      ? (standalone) => serverSearch.search(message, standalone)
+      : undefined,
+  );
+};
+
+/**
+ * Answers a question from the server's own messages.
+ *
+ * Always on the big model. Given the same messages, Gemma mixed up who had
+ * asked whom, and pinned one person's news on another. When the big model
+ * can't answer, links to the closest conversations beat a wrong name.
+ *
+ * Exported for the evals.
+ * @param question What the user asked, resolved to stand on its own
+ * @param found What the search turned up
+ * @param serverSearch Who is asking, and what people are called
+ * @returns The answer, and the links to send under it
+ */
+export const answerFromServer = async (
+  question: string,
+  found: SearchResult,
+  serverSearch: ServerSearch,
+): Promise<{
+  responseText: string;
+  answeredBy: LlamaBackend;
+  links: string;
+}> => {
+  const { nameOf } = serverSearch;
+
+  if (!found.messages.length) {
+    return {
+      responseText: "I couldn't find anything about that in this server.",
+      answeredBy: LIGHT_BACKEND,
+      links: "",
+    };
+  }
+
+  try {
+    const choice = await requestCompletion({
+      backend: HEAVY_BACKEND,
+      messages: [
+        {
+          role: "system",
+          content: buildServerAnswerPrompt(serverSearch, found.excerpts),
+        },
+        { role: "user", content: question },
+      ],
+      maxTokens: MAX_CHAT_TOKENS,
+      timeoutMs: SERVER_ANSWER_TIMEOUT_MS,
+    });
+    const { text, cited } = extractCitations(
+      choice?.message?.content ?? "",
+      found.messages,
+    );
+    if (!text) throw new Error("the answer came back empty");
+
+    return {
+      responseText: text,
+      answeredBy: HEAVY_BACKEND,
+      links: formatLinks(cited, nameOf),
+    };
+  } catch (err) {
+    console.error("Could not answer from the server's messages:", err);
+    return {
+      responseText:
+        "I found some messages that might be about that, but the model I use to read them isn't available right now. These are the closest:",
+      answeredBy: LIGHT_BACKEND,
+      links: formatLinks(found.closest, nameOf),
+    };
+  }
 };
 
 /**
@@ -713,6 +868,7 @@ export const converseWithLlama = async ({
   server,
   attachment,
   reply,
+  serverSearch,
   options = {},
 }: AIConverseProps) => {
   try {
@@ -812,6 +968,7 @@ export const converseWithLlama = async ({
     const searchAndAnswer = async (): Promise<{
       responseText: string;
       answeredBy: LlamaBackend;
+      links?: string;
     }> => {
       /*
        * Tools come from whatever MCP servers llama.cpp was started with. An empty
@@ -836,23 +993,32 @@ export const converseWithLlama = async ({
       });
 
       const retrievalStart = Date.now();
-      const toolTurns = availableTools.length
-        ? // Always on the light model. Deciding whether to search is a short
-          // job Gemma got right 5 times out of 5 in testing, in 4-7 seconds;
-          // on the bigger model the same step took 7-16.
-          await runRetrieval(
+      const { turns: toolTurns, found } = options.skipHistory
+        ? { turns: [], found: undefined }
+        : await retrieve(
+            message,
             forRetrieval(conversation),
             availableTools,
-            LIGHT_BACKEND,
             seesImage,
-          )
-        : [];
+            serverSearch,
+          );
 
       if (availableTools.length) {
         console.log("Retrieval finished", {
           ms: Date.now() - retrievalStart,
           searched: toolTurns.length > 0,
+          serverMessages: found?.messages.length,
         });
+      }
+
+      if (found && serverSearch) {
+        return answerFromServer(
+          found.standalone
+            ? `${message}\n(Meaning: ${found.standalone})`
+            : message,
+          found,
+          serverSearch,
+        );
       }
 
       // Identity and grounding go in the system turn. Without an identity here
@@ -951,8 +1117,12 @@ export const converseWithLlama = async ({
     };
 
     // A vision answer is the plain answer; persona and saving apply as usual.
-    const { responseText, answeredBy } = imageNote?.answer
-      ? { responseText: imageNote.answer, answeredBy: LIGHT_BACKEND }
+    const { responseText, answeredBy, links } = imageNote?.answer
+      ? {
+          responseText: imageNote.answer,
+          answeredBy: LIGHT_BACKEND,
+          links: undefined,
+        }
       : await searchAndAnswer();
 
     // Logged before any persona rewrite, so a bad reply can be pinned on the
@@ -1006,7 +1176,8 @@ export const converseWithLlama = async ({
 
     console.log("Completed converseWithLlama()");
     console.groupEnd();
-    return replyText;
+    // Added last, so neither the persona nor saved history ever holds them.
+    return links ? `${replyText}\n\n${links}` : replyText;
   } catch (err) {
     console.error("Error in converseWithLlama:", err);
     console.groupEnd();

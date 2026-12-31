@@ -93,6 +93,39 @@ export const FINI_CAPABILITIES_TOOL: LlamaToolDefinition = {
   },
 };
 
+/** The tool that looks through the server's own messages. */
+export const SERVER_SEARCH_TOOL_NAME = "search_server_messages";
+
+/**
+ * Builds the server search tool, offered only where that is turned on.
+ *
+ * Not run by {@link executeToolCall}: what it finds never goes back into the
+ * tool loop, where the next call could be a web search carrying someone's
+ * messages out with it. converseWithLlama answers from it directly.
+ * @param people Names in the server, so the model can tell that "how's Sam's
+ *   garden?" is about someone here rather than something to look up online
+ */
+export const buildServerSearchTool = (
+  people: string[],
+): LlamaToolDefinition => ({
+  type: "function",
+  function: {
+    name: SERVER_SEARCH_TOOL_NAME,
+    description: `Search the past messages of this Discord server: who said or asked something, what someone said, what was decided, how a member or their projects are doing. People here: ${people.join(", ")}.`,
+    parameters: {
+      type: "object",
+      properties: {
+        question: {
+          type: "string",
+          description:
+            "What to find, as a full question that makes sense on its own, with names in place of he, she or that.",
+        },
+      },
+      required: ["question"],
+    },
+  },
+});
+
 /**
  * Parses the argument blob the model produced.
  *

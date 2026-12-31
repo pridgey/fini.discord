@@ -96,21 +96,33 @@ export const buildSystemPrompt = (
  * to read. {@link IMAGE_RETRIEVAL_RULE} fixes that; see there for the wording.
  * @param now Injectable for tests; defaults to the moment of the call
  * @param hasImage Whether the last user message carries an image
+ * @param canSearchServer Whether the server search tool is on offer
  * @returns The system prompt for the retrieval step
  */
 export const buildRetrievalPrompt = (
   now: Date = new Date(),
   hasImage = false,
+  canSearchServer = false,
 ): string =>
   [
     `The current date and time is ${formatTimestamp(now)} (${BOT_TIMEZONE}).`,
     "You are the retrieval step of a chat assistant. You are not talking to the user and nothing you write is shown to them. Your only job is to decide whether answering the last user message needs information you do not reliably have.",
     "Call a search tool if the answer depends on anything current, niche, or specific to a named website, product, company, person or event - including any follow-up that builds on one. Your training data is stale, so prefer searching over guessing. When the user names a URL or domain, fetch it directly rather than searching for it.",
     "Call the fini_capabilities tool whenever the message is about this bot itself - what you can do, what your commands or features are, how to do something in this Discord server, or anything mentioning a slash command. You do not know your own command list without it, and guessing invents commands that do not exist.",
+    ...(canSearchServer ? [SERVER_SEARCH_RULE] : []),
     `If the answer needs no outside information - small talk, opinions, jokes, arithmetic, or something you plainly know - reply with the single word ${RETRIEVAL_SKIP} and nothing else.`,
     ...(hasImage ? [IMAGE_RETRIEVAL_RULE] : []),
     `Never write an answer, an explanation, or a promise to search. Emit a tool call or ${RETRIEVAL_SKIP}.`,
   ].join("\n\n");
+
+/**
+ * When to look through the server's messages, for {@link buildRetrievalPrompt}.
+ *
+ * Has to win over the two rules before it: "who asked me how anistocks works?"
+ * names one of Fini's own features, and is still a question about a person.
+ */
+export const SERVER_SEARCH_RULE =
+  "Call the search_server_messages tool when the message asks about the people in this server or what was said here: who said, asked or did something, what someone said, whether someone ever did something, or how a member or their home, job, pet or project is doing. This comes before the other tools: a question about who talked about a bot feature or a product is about the people, so use search_server_messages, not fini_capabilities or a web search.";
 
 /**
  * How to decide when the user sent an image, for {@link buildRetrievalPrompt}.

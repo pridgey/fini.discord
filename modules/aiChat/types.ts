@@ -1,5 +1,6 @@
 import { Attachment } from "discord.js";
 import { ChatModel } from "../../types/PocketbaseTables";
+import type { ServerSearch } from "../serverSearch";
 import { ReplyContext } from "./formatReplyContext";
 
 export type AIConverseOptions = {
@@ -27,5 +28,10 @@ export type AIConverseProps = {
   attachment?: Attachment;
   /** The message the user replied to, if they replied to one. */
   reply?: ReplyContext;
+  /**
+   * Searches the messages of the server this was asked in. Only set for a
+   * "hey fini" in a server that has it on. Local model only.
+   */
+  serverSearch?: ServerSearch;
   options?: AIConverseOptions;
 };

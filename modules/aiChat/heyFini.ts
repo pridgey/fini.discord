@@ -1,5 +1,6 @@
 import type { Message } from "discord.js";
 import { createLog } from "../logger/logger";
+import { serverSearchFor } from "../serverSearch";
 import { splitBigString } from "../../utilities/splitBigString";
 import { converseWithAI } from "./aiChat";
 import type { ReplyContext } from "./formatReplyContext";
@@ -64,6 +65,7 @@ export const answerHeyFini = async (message: Message): Promise<void> => {
       reply,
       server: message.guildId ?? "unknown",
       attachment: message.attachments.at(0),
+      serverSearch: serverSearchFor(message),
     });
 
     await createLog({
@@ -77,9 +79,13 @@ export const answerHeyFini = async (message: Message): Promise<void> => {
 
     clearInterval(typingLoop);
 
-    // One at a time, so a long answer arrives in order.
+    // One at a time, so a long answer arrives in order. Only the person asking
+    // is pinged: an answer can quote anyone, including an @everyone.
     for (const part of splitBigString(response)) {
-      await message.reply(part);
+      await message.reply({
+        content: part,
+        allowedMentions: { parse: [], repliedUser: true },
+      });
     }
   } finally {
     clearInterval(typingLoop);

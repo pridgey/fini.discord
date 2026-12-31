@@ -92,6 +92,7 @@ export const COMMAND_CATEGORIES: Record<string, string> = {
   citation: "AI & Creative",
   "chat-config": "AI & Creative",
   clear: "AI & Creative",
+  "server-search": "AI & Creative",
 
   // Personalities
   "create-personality": "Personalities",

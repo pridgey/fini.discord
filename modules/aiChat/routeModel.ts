@@ -160,6 +160,74 @@ const CONTINUES_PREVIOUS = {
 };
 
 /**
+ * How likely a message has to be about the people in the server to go straight
+ * to searching their messages, and how likely if it also names one of them.
+ *
+ * Measured on 43 messages, 22 of them about the server, while choosing the
+ * wording and these numbers: together they caught 20 with no false alarms. The
+ * two kinds sit close together (0.43-0.77 against 0.28-0.48), so between the
+ * two numbers Gemma decides. Under the lower one it isn't offered the search,
+ * which would only cost it time.
+ */
+export const SERVER_QUESTION_THRESHOLD = 0.5;
+export const SERVER_QUESTION_FLOOR = 0.42;
+
+/** Shorter messages lean on the chat before them, which Kev isn't shown. */
+export const SERVER_QUESTION_MIN_WORDS = 4;
+
+/** Whether a message has one of these names in it, as a whole word. */
+const mentionsAny = (message: string, names: string[]): boolean => {
+  const words = (text: string) =>
+    ` ${text
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}_]+/gu, " ")
+      .trim()} `;
+  const said = words(message);
+  return names.some((name) => name.trim() && said.includes(words(name)));
+};
+
+/**
+ * Whether a message asks about the people in this server or what they said.
+ *
+ * Kev decides because Gemma, offered the search as a tool, missed 3 of 12 such
+ * questions. Never throws: if the router is down, Gemma decides alone.
+ * @param message What the user just said
+ * @param people Names in the server, so Kev knows who counts as "someone here"
+ */
+export const asksAboutServer = async (
+  message: string,
+  people: string[],
+): Promise<"yes" | "maybe" | "no"> => {
+  if (message.trim().split(/\s+/).length < SERVER_QUESTION_MIN_WORDS) {
+    return "maybe";
+  }
+  try {
+    const probability = await askRouter(
+      { message },
+      {
+        instructions: `This message was sent to a bot in a group chat of friends. Members: ${people.join(", ")}. Does answering it need a search of the friends' old messages?`,
+        criteria: {
+          server:
+            "yes: it asks about someone in the group, or what somebody here said, asked, told, decided or did",
+          other:
+            "no: it asks for facts about the world or famous people, bot commands, advice, opinions, jokes, or is small talk",
+        },
+      },
+      "server",
+    );
+    console.log("Asks about the server:", probability.toFixed(2));
+    if (probability < SERVER_QUESTION_FLOOR) return "no";
+    return probability >= SERVER_QUESTION_THRESHOLD ||
+      mentionsAny(message, people)
+      ? "yes"
+      : "maybe";
+  } catch (err) {
+    console.error("Router unavailable for the server search check:", err);
+    return "maybe";
+  }
+};
+
+/**
  * Decides which model should answer a message.
  *
  * Never throws: if the router is down, the message goes to Gemma, which is

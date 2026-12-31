@@ -34,6 +34,7 @@ import {
 } from "./selects/selectHandler";
 import { fileExists } from "./utilities/files/fileUtilities";
 import { resetShareDir, startShareServer } from "./modules/fileShare";
+import { startServerSearch } from "./modules/serverSearch";
 import { startWebSync } from "./modules/finicards/webSync";
 import { makeCardPoster } from "./modules/finicards/webSync/showCard";
 import { startCardManager } from "./modules/finicards/cardManagerServer";
@@ -111,6 +112,9 @@ client.once("clientReady", async (cl) => {
   /* The card manager, for the home network. Off unless FINI_CARD_MANAGER_PORT
    * is set. */
   startCardManager();
+
+  // Keeps the message search index current, in the servers that have it on.
+  startServerSearch(cl);
 
   // Load button files for handling
   await loadButtonHandlers();

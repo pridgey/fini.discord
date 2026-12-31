@@ -32,3 +32,6 @@ citation*.gif
 **/citation.gif
 /**/generated card images/*
 eval-results/
+
+# Server message search: copies of people's messages
+/search_data/
