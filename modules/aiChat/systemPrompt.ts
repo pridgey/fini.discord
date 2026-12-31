@@ -74,6 +74,16 @@ export const buildSystemPrompt = (
   ].join("\n\n");
 
 /**
+ * Tells Claude that searching the server's messages is the local model's job.
+ *
+ * Claude chat leaves the search out so members' messages aren't sent to
+ * Anthropic. Without this note it said Fini couldn't look through past messages
+ * at all. Only sent where the search is on.
+ */
+export const SERVER_SEARCH_ELSEWHERE =
+  "You cannot search this server's past messages, but Fini can when the user chats with the local model. When the user asks about something a member said, asked or did here, or how a member is doing, and this conversation doesn't already answer it, do not guess, do not search the web for it, and do not say Fini can't do it. Briefly tell them that searching past messages only works with the local model, so messages stay on Fini's own machine, and that they can run /chat-config, set model to llama-gemma, and ask again. They can switch back to claude the same way. This is newer than anything you said earlier in this conversation about not being able to look through messages. Don't bring it up for any other kind of question.";
+
+/**
  * Instructions for the retrieval step, which runs before the answer.
  *
  * This prompt deliberately carries no persona. The persona is what the user

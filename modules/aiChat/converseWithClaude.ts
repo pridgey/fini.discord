@@ -8,7 +8,7 @@ import { saveChatMessage } from "./saveChatMessage";
 import { ChatRecord } from "../../types/PocketbaseTables";
 import { getCapabilityDigest } from "../help/capabilityDigest";
 import { AIConverseProps } from "./types";
-import { buildSystemPrompt } from "./systemPrompt";
+import { buildSystemPrompt, SERVER_SEARCH_ELSEWHERE } from "./systemPrompt";
 import { formatReplyContext } from "./formatReplyContext";
 import { CHAT_TYPE_ANTHROPIC } from "./chatTypes";
 
@@ -49,6 +49,7 @@ export const converseWithClaude = async ({
   server,
   attachment,
   reply,
+  serverSearch,
   options = {},
 }: AIConverseProps) => {
   try {
@@ -168,6 +169,9 @@ export const converseWithClaude = async ({
         buildSystemPrompt(new Date(), await getCapabilityDigest()),
       );
     }
+
+    // Only that the search exists: Claude never gets the search itself.
+    if (serverSearch) systemPrompt.push(SERVER_SEARCH_ELSEWHERE);
 
     console.log("Submitting to Anthropic for response", { finalMessage });
 

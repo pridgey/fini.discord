@@ -30,7 +30,8 @@ export type AIConverseProps = {
   reply?: ReplyContext;
   /**
    * Searches the messages of the server this was asked in. Only set for a
-   * "hey fini" in a server that has it on. Local model only.
+   * "hey fini" in a server that has it on. Only the local model runs it;
+   * Claude just tells people it's there.
    */
   serverSearch?: ServerSearch;
   options?: AIConverseOptions;

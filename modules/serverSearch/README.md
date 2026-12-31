@@ -20,7 +20,7 @@ separated) replaces that, and an empty value turns it off.
    Fini sends links to the closest messages instead of guessing.
 
 Claude chat doesn't have this: it would send other people's messages to
-Anthropic.
+Anthropic. It tells people to switch with `/chat-config` instead.
 
 ## What is kept private
 
