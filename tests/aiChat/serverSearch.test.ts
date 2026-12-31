@@ -154,6 +154,37 @@ describe("answerFromServer", () => {
     expect(answer.links).toContain(LINK);
   });
 
+  /** Gives each reply in turn, and records what was sent. */
+  const replies = (...contents: string[]) => {
+    const sent: any[] = [];
+    globalThis.fetch = (async (_: unknown, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return chat({ content: contents[sent.length - 1] });
+    }) as unknown as typeof fetch;
+    return sent;
+  };
+
+  it("asks again when the author of a cited message isn't named", async () => {
+    const sent = replies("Alex's garden flooded [1].", "Sam said so [1].");
+    const answer = await answerFromServer(question, found, serverSearch());
+    expect(answer.responseText).toBe("Sam said so.");
+    expect(sent).toHaveLength(2);
+    expect(sent[1].messages.at(-1).content).toContain(
+      "[1] was written by Sam.",
+    );
+  });
+
+  it.each(["Alex, definitely [1].", "Alex said so."])(
+    "sends only links when the second try is no better: %s",
+    async (second) => {
+      const sent = replies("Alex's garden flooded [1].", second);
+      const answer = await answerFromServer(question, found, serverSearch());
+      expect(answer.responseText).not.toContain("Alex");
+      expect(answer.links).toContain(LINK);
+      expect(sent).toHaveLength(2);
+    },
+  );
+
   it("sends links, not a guess, when the big model is down", async () => {
     stub(0, () => new Response("busy", { status: 503 }));
     const answer = await answerFromServer(question, found, serverSearch());

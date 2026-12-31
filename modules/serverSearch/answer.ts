@@ -90,6 +90,48 @@ export const extractCitations = (
   return { text: text.trim(), cited: [...cited] };
 };
 
+/**
+ * The cited messages whose author the answer never names.
+ *
+ * The model finds the right message far more often than the right name: asked
+ * the same question 14 times, it credited one person's message to somebody else
+ * in 9 of them. Who wrote a message is something code knows.
+ */
+export const uncredited = (
+  text: string,
+  cited: StoredMessage[],
+  {
+    askerName,
+    nicknames,
+    nameOf,
+  }: Pick<ServerSearch, "askerName" | "nicknames" | "nameOf">,
+): StoredMessage[] => {
+  const lower = text.toLowerCase();
+  return cited.filter(({ authorId }) => {
+    const name = nameOf(authorId);
+    if (name === askerName && /\b(?:you|your|yours)\b/.test(lower))
+      return false;
+    const known = nicknames
+      .filter((other) => other.name === name)
+      .map(({ nickname }) => nickname);
+    return ![name, ...known].some((one) => lower.includes(one.toLowerCase()));
+  });
+};
+
+/** Asks for the answer again, spelling out who wrote what it cited. */
+export const buildCreditCorrection = (
+  cited: StoredMessage[],
+  messages: StoredMessage[],
+  { askerName, nameOf }: Pick<ServerSearch, "askerName" | "nameOf">,
+): string => {
+  const authors = cited.map((message) => {
+    const name = nameOf(message.authorId);
+    const who = name === askerName ? `${name}, who is asking ("you")` : name;
+    return `[${messages.indexOf(message) + 1}] was written by ${who}.`;
+  });
+  return `Check who you credited. ${authors.join(" ")} Answer my question again, naming the right person for each message you cite, and leaving out any message that isn't needed. Keep the numbers in square brackets. Give only the answer, without mentioning this correction.`;
+};
+
 export const messageLink = (message: StoredMessage): string =>
   `https://discord.com/channels/${message.guildId}/${message.channelId}/${message.id}`;
 

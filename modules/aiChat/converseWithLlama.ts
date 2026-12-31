@@ -42,10 +42,12 @@ import {
 import { AIConverseProps } from "./types";
 import { readImage, withImageNote } from "./imageNote";
 import {
+  buildCreditCorrection,
   buildServerAnswerPrompt,
   extractCitations,
   formatLinks,
   nicknamesIn,
+  uncredited,
   type ServerSearch,
 } from "../serverSearch/answer";
 import type { SearchResult } from "../serverSearch/search";
@@ -693,8 +695,9 @@ export const retrieve = async (
  * Answers a question from the server's own messages.
  *
  * Always on the big model. Given the same messages, Gemma mixed up who had
- * asked whom, and pinned one person's news on another. When the big model
- * can't answer, links to the closest conversations beat a wrong name.
+ * asked whom, and pinned one person's news on another. The big model does it
+ * too, less often, so an answer that doesn't name who wrote what it cites is
+ * asked for once more. When the big model can't answer, links to the closest conversations beat a wrong name.
  *
  * Exported for the evals.
  * @param question What the user asked, resolved to stand on its own
@@ -722,38 +725,68 @@ export const answerFromServer = async (
   }
 
   try {
-    const choice = await requestCompletion({
-      backend: HEAVY_BACKEND,
-      messages: [
+    const messages: LlamaMessage[] = [
+      {
+        role: "system",
+        content: buildServerAnswerPrompt(
+          {
+            askerName: serverSearch.askerName,
+            nicknames: nicknamesIn(
+              `${question}\n${found.excerpts}`,
+              serverSearch.nicknames,
+            ),
+          },
+          found.excerpts,
+          found.unsaid,
+        ),
+      },
+      { role: "user", content: question },
+    ];
+    const ask = async (turns: LlamaMessage[]) => {
+      const choice = await requestCompletion({
+        backend: HEAVY_BACKEND,
+        messages: turns,
+        maxTokens: MAX_CHAT_TOKENS,
+        timeoutMs: SERVER_ANSWER_TIMEOUT_MS,
+      });
+      const raw = choice?.message?.content ?? "";
+      const { text, cited } = extractCitations(raw, found.messages);
+      if (!text) throw new Error("the answer came back empty");
+      return { raw, text, cited };
+    };
+
+    const first = await ask(messages);
+    let answer: typeof first | undefined = first;
+    if (uncredited(first.text, first.cited, serverSearch).length) {
+      const second = await ask([
+        ...messages,
+        { role: "assistant", content: first.raw },
         {
-          role: "system",
-          content: buildServerAnswerPrompt(
-            {
-              askerName: serverSearch.askerName,
-              nicknames: nicknamesIn(
-                `${question}\n${found.excerpts}`,
-                serverSearch.nicknames,
-              ),
-            },
-            found.excerpts,
-            found.unsaid,
+          role: "user",
+          content: buildCreditCorrection(
+            first.cited,
+            found.messages,
+            serverSearch,
           ),
         },
-        { role: "user", content: question },
-      ],
-      maxTokens: MAX_CHAT_TOKENS,
-      timeoutMs: SERVER_ANSWER_TIMEOUT_MS,
-    });
-    const { text, cited } = extractCitations(
-      choice?.message?.content ?? "",
-      found.messages,
-    );
-    if (!text) throw new Error("the answer came back empty");
+      ]).catch((err) => {
+        console.error("Could not correct who was credited:", err);
+        return undefined;
+      });
+      // Citing nothing would only hide the mistake.
+      const fixed =
+        !!second?.cited.length &&
+        !uncredited(second.text, second.cited, serverSearch).length;
+      answer = fixed ? second : undefined;
+      console.log("Server answer credited the wrong person:", { fixed });
+    }
 
     return {
-      responseText: text,
+      responseText:
+        answer?.text ??
+        "I found messages about that, but couldn't be sure I had the right names. See for yourself:",
       answeredBy: HEAVY_BACKEND,
-      links: formatLinks(cited, nameOf),
+      links: formatLinks((answer ?? first).cited, nameOf),
     };
   } catch (err) {
     console.error("Could not answer from the server's messages:", err);

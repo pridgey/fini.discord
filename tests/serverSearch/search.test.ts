@@ -3,6 +3,7 @@ import {
   extractCitations,
   formatLinks,
   nicknamesIn,
+  uncredited,
 } from "../../modules/serverSearch/answer";
 import {
   readableText,
@@ -257,6 +258,26 @@ describe("nicknamesIn", () => {
     const others = [bobby, { nickname: "Skip", name: "Alex" }];
     expect(nicknamesIn("[1] robin_h: hello", others)).toEqual([bobby]);
     expect(nicknamesIn("what did bobby say?", others)).toEqual([bobby]);
+  });
+});
+
+describe("uncredited", () => {
+  const cited = [stored("1"), stored("2", { authorId: "u2" })];
+  const ids = (text: string, askerName = "Alex") =>
+    uncredited(text, cited, {
+      askerName,
+      nicknames: [{ nickname: "Bobby", name: "Robin" }],
+      nameOf,
+    }).map(({ id }) => id);
+
+  it("finds the messages whose author isn't named", () => {
+    expect(ids("sam said so, and Bobby agreed")).toEqual([]);
+    expect(ids("Sam said so")).toEqual(["2"]);
+  });
+
+  it('counts "you" for whoever is asking', () => {
+    expect(ids("You told Robin", "Sam")).toEqual([]);
+    expect(ids("You told Robin")).toEqual(["1"]);
   });
 });
 
