@@ -1,4 +1,5 @@
 import { REST, Routes } from "discord.js";
+import { searchServers } from "../modules/serverSearch/config";
 import { getCommandFiles } from "../utilities/interactionFiles/getInteractionFiles";
 
 const registerAllCommands = async () => {
@@ -51,6 +52,19 @@ const registerAllCommands = async () => {
 
     console.log("Registered Commands", { guild: "league", response_league });
     console.log("");
+
+    // Anywhere else messages are searchable gets just /server-search, so
+    // people there can opt out.
+    const searchCommand = commandData.filter(
+      ({ name }) => name === "server-search",
+    );
+    for (const guildId of searchServers()) {
+      if (guildId === gekin_guildId || guildId === league_guildId) continue;
+      await rest.put(Routes.applicationGuildCommands(clientId, guildId), {
+        body: searchCommand,
+      });
+      console.log("Registered /server-search only", { guildId });
+    }
     console.groupEnd();
   } catch (err) {
     console.error(`Error registering commands (${Date.now()}):`, { err });

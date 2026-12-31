@@ -97,6 +97,36 @@ describe("SearchStore", () => {
     expect(store.nearest(normalize([1, 0]), ["secret"], 5)).toHaveLength(1);
   });
 
+  it("keeps servers apart: channels, people and opt-outs", () => {
+    const store = new SearchStore(":memory:");
+    for (const guildId of ["a", "b"]) {
+      store.rememberChannel(guildId, `channel-${guildId}`, null);
+      store.rememberUser(guildId, { id: "u", username: `sam-${guildId}` });
+      store.save([
+        {
+          id: `m-${guildId}`,
+          guildId,
+          channelId: `channel-${guildId}`,
+          authorId: "u",
+          replyToId: null,
+          ts: 1_000,
+          text: "sourdough",
+        },
+      ]);
+    }
+
+    const inA = store.channels("a").map(({ id }) => id);
+    expect(
+      store.matching(["sourdough"], inA, 9).flatMap((c) => c.messageIds),
+    ).toEqual(["m-a"]);
+    expect(store.memberNames("a")).toEqual(["sam-a"]);
+
+    store.optOut("a", "u");
+    expect(store.countMessages("a").count).toBe(0);
+    expect(store.countMessages("b").count).toBe(1);
+    expect(store.hasOptedOut("b", "u")).toBe(false);
+  });
+
   it("orders by closeness of meaning", () => {
     store.save([message(1, "apple"), message(90, "plum")]);
     for (const { id, text } of store.waiting(10)) {
