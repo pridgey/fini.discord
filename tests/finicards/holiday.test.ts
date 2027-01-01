@@ -1,4 +1,11 @@
-import { describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  setSystemTime,
+} from "bun:test";
 import {
   buildVisualNovelSvg,
   shotWindow,
@@ -69,6 +76,14 @@ const messageOf = (progress: DungeonState) =>
   );
 
 describe("the Christmas takeover", () => {
+  // The event is over, so these run on a day it was on.
+  beforeAll(() => {
+    setSystemTime(new Date("2026-12-28T00:00:00Z"));
+  });
+  afterAll(() => {
+    setSystemTime();
+  });
+
   it("ends at midnight in Denver as January 1 begins", () => {
     expect(holidayOn(new Date("2027-01-01T06:59:59Z"))).toBe(true);
     expect(holidayOn(new Date("2027-01-01T07:00:00Z"))).toBe(false);
