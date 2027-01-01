@@ -236,6 +236,24 @@ describe("finicards v2 dungeons", () => {
       }
     });
 
+    it("grows twice as fast past the deep line", () => {
+      const { from } = DUNGEON.deep;
+      const gain = (start: number) =>
+        enemyPoints(start + 10, "normal") - enemyPoints(start, "normal");
+      expect(gain(from - 10)).toBe(4);
+      expect(gain(from)).toBe(8);
+    });
+
+    it("loses a third of a Hulking enemy's points", () => {
+      const hulks = Array.from(
+        { length: 60 },
+        (_, seed) => generateFight(31, "normal", source(seed)).enemy,
+      ).filter((enemy) => enemy.name.startsWith("Hulking"));
+      expect(hulks.length).toBeGreaterThan(0);
+      expect(enemyPoints(31, "normal")).toBe(12);
+      for (const enemy of hulks) expect(total(enemy)).toBe(15 + 8);
+    });
+
     it("gives elites and bosses a keyword even when their card has none", () => {
       for (let seed = 0; seed < 20; seed++) {
         expect(generateFight(4, "elite", source(seed)).enemy.keyword).not.toBe(

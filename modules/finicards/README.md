@@ -188,7 +188,9 @@ out of the Reserve. **Walking out keeps all of it; falling keeps half**
 are deliberately not bound by the 15-point budget or the spike ceilings:
 
 - `floor((depth - 1) * 0.4)` points, +2 for an elite, +3 for a boss
-- an affix decides where they go: **Hulking** (all in its type stat), **Warded**
+- past room 50 (`DUNGEON.deep`) points come twice as fast: another
+  `floor((depth - 50) * 0.4)`
+- an affix decides where they go: **Hulking** (two thirds, all in its type stat), **Warded**
   (both off stats), **Ancient** (spread evenly), **Cunning** (half the points,
   and a random keyword instead)
 - elites and bosses always carry a keyword, rolled if their card has none

@@ -70,6 +70,12 @@ export type DungeonConfig = {
   geld: { base: number; perDepth: number; elite: number; boss: number };
   /** Stat points an enemy gets on top of its printed spread. */
   enemyPoints: { perDepth: number; elite: number; boss: number };
+  /**
+   * The deep: past room `from` every enemy gets `perDepth` more points a room,
+   * on top of `enemyPoints.perDepth`. Without it a strong hand's buffs outgrow
+   * the enemies, and a few endless runs take most of what the Reserve pays.
+   */
+  deep: { from: number; perDepth: number };
   /** What the second door can be, as weights. The first is always a fight. */
   doorOdds: { fight: number; elite: number; shop: number; event: number };
   /** An event passes on `stat + d(die) >= baseTarget + depth / depthPerPoint`. */
@@ -171,6 +177,7 @@ export const DUNGEON: DungeonConfig = {
   warmup: { rooms: 5, points: 2 },
   geld: { base: 4, perDepth: 1, elite: 1.75, boss: 3 },
   enemyPoints: { perDepth: 0.4, elite: 2, boss: 3 },
+  deep: { from: 50, perDepth: 0.4 },
   doorOdds: { fight: 30, elite: 15, shop: 25, event: 30 },
   event: { baseTarget: 9, depthPerPoint: 4, die: 6 },
   shopOffers: 3,
@@ -695,10 +702,12 @@ const others = (type: CardType): CardType[] =>
 
 const AFFIXES: Affix[] = [
   {
-    // Hits like a truck, folds to its counter.
+    // Hits like a truck, folds to its counter. A third of its points are lost:
+    // with all of them in the stat it attacks with, even its counter lost to it
+    // most of the time by room 16, and nearly always by room 36.
     name: "Hulking",
     spend: (stats, type, points) => {
-      stats[type] += points;
+      stats[type] += Math.ceil((points * 2) / 3);
     },
   },
   {
@@ -784,6 +793,7 @@ export const enemyPoints = (
   config: DungeonConfig = DUNGEON,
 ): number =>
   Math.floor((depth - 1) * config.enemyPoints.perDepth) +
+  Math.floor(Math.max(0, depth - config.deep.from) * config.deep.perDepth) +
   (tier === "boss"
     ? config.enemyPoints.boss
     : tier === "elite"
