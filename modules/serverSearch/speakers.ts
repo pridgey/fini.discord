@@ -72,3 +72,39 @@ export const findSpeakers = (
 
   return ids.size ? { ids: [...ids], topic } : nobody;
 };
+
+/** Someone's thing that a question asks after, as in "how's Sam's garden?". */
+export type Owned = { ids: string[]; names: string[]; thing: string };
+
+/**
+ * Finds whose thing a question is about, and the few words that say what.
+ *
+ * Not for "who" questions: in "who bought Sam's car?" the answer is somebody
+ * who now calls it theirs.
+ */
+export const findOwned = (
+  question: string,
+  people: PersonName[],
+): Owned | undefined => {
+  if (/\bwho\b/i.test(question)) return undefined;
+  const names = people
+    .filter(({ name }) => /[\p{L}\p{N}]{2}/u.test(name))
+    .sort((a, b) => b.name.length - a.name.length);
+  if (!names.length) return undefined;
+
+  const match = question.match(
+    new RegExp(
+      `(?<![\\p{L}\\p{N}_])(${names.map(({ name }) => escapeRegExp(name)).join("|")})['’]?s\\s+((?:[\\p{L}\\p{N}_]+\\s*){1,3})`,
+      "iu",
+    ),
+  );
+  if (!match) return undefined;
+  const ids = names
+    .filter(({ name }) => name.toLowerCase() === match[1].toLowerCase())
+    .map(({ id }) => id);
+  return {
+    ids,
+    names: people.filter(({ id }) => ids.includes(id)).map(({ name }) => name),
+    thing: match[2].trim(),
+  };
+};

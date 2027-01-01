@@ -1,6 +1,6 @@
 import { daysAgo, messageLine } from "./chunks";
 import { embedQuery } from "./embed";
-import { findSpeakers } from "./speakers";
+import { findOwned, findSpeakers, type Owned } from "./speakers";
 import type { SearchStore } from "./store";
 import type { Chunk, StoredMessage } from "./types";
 
@@ -100,6 +100,43 @@ export const usesAny = (
   );
 };
 
+/** Say how a thing is, not which thing: "how's Sam's new garden coming along". */
+const NOT_THINGS = new Set(
+  "going coming along now lately currently these days today still new old".split(
+    " ",
+  ),
+);
+
+/**
+ * Whether a conversation only brings up the thing as somebody else's own.
+ *
+ * Asked about one person's basement, the model gave them the broken outlets
+ * from another's in 6 answers out of 10. Telling it to mind whose was whose
+ * didn't stop it, so it isn't shown them. Kept if there's any doubt: only
+ * "my" or "our" from someone else, with no sign of the person asked about.
+ */
+export const isSomeoneElses = (
+  messages: Pick<StoredMessage, "authorId" | "replyToId" | "text">[],
+  { ids, names }: Owned,
+  thingWords: string[],
+): boolean => {
+  const about = messages.filter((message) => usesAny([message], thingWords));
+  return (
+    about.length > 0 &&
+    about.every(({ authorId, replyToId, text }) => {
+      const lower = text.toLowerCase();
+      return (
+        !ids.includes(authorId) &&
+        !(replyToId && ids.includes(replyToId)) &&
+        /\b(?:my|our|mine|ours)\b/.test(lower) &&
+        !/\b(?:your|yours|his|her|hers|their|theirs)\b/.test(lower) &&
+        !ids.some((id) => text.includes(id)) &&
+        !names.some((name) => lower.includes(name.toLowerCase()))
+      );
+    })
+  );
+};
+
 /** The best pieces, up to a number of messages. */
 export const takeMessages = (chunks: Chunk[], budget: number): Chunk[] => {
   const seen = new Set<string>();
@@ -187,17 +224,32 @@ export const searchMessages = async (
   const topic = topics.at(-1) ?? "";
   const topicWords = keywords(topic, nicknames);
 
+  const owned = speakers.length ? undefined : findOwned(topic, people);
+  const thingWords = owned
+    ? keywords(owned.thing, []).filter((word) => !NOT_THINGS.has(word))
+    : [];
+  const take = (chunks: Chunk[], budget: number) =>
+    takeMessages(
+      owned && thingWords.length
+        ? chunks.filter(
+            ({ messageIds }) =>
+              !isSomeoneElses(store.byIds(messageIds), owned, thingWords),
+          )
+        : chunks,
+      budget,
+    );
+
   const lists = (
     await Promise.all(
       topics.map(async (topic) => {
         try {
           const vector = await embedQuery(topic);
           return [
-            takeMessages(
+            take(
               store.nearest(vector, channelIds, CANDIDATES, 0, speakers),
               BY_MEANING,
             ),
-            takeMessages(
+            take(
               store.nearest(
                 vector,
                 channelIds,
@@ -217,7 +269,7 @@ export const searchMessages = async (
   ).flat();
   for (const topic of topics) {
     lists.push(
-      takeMessages(
+      take(
         store.matching(
           keywords(topic, nicknames),
           channelIds,
@@ -253,7 +305,7 @@ export const searchMessages = async (
       store.matching([term], channelIds, CANDIDATES, speakers),
     );
     lists.push(
-      takeMessages(
+      take(
         takeTurns(perTerm).filter(({ id }) => !found.has(id)),
         BY_RELATED,
       ),

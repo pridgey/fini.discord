@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { findSpeakers } from "../../modules/serverSearch/speakers";
+import { findOwned, findSpeakers } from "../../modules/serverSearch/speakers";
 
 const people = [
   { id: "1", name: "Sam" },
@@ -45,5 +45,23 @@ describe("findSpeakers", () => {
     expect(
       findSpeakers("when did Sam last talk about boats?", people).topic,
     ).toBe("when did they last talk about boats?");
+  });
+});
+
+describe("findOwned", () => {
+  it("finds whose thing it is, under every name they have", () => {
+    expect(findOwned("how's Captain Bird's boat doing?", people)).toEqual({
+      ids: ["1"],
+      names: ["Sam", "Captain Bird"],
+      thing: "boat doing",
+    });
+  });
+
+  it.each([
+    "who bought Sam's boat?",
+    "did Sam buy a boat?",
+    "how's Samantha's boat?",
+  ])("leaves the rest alone: %s", (question) => {
+    expect(findOwned(question, people)).toBeUndefined();
   });
 });

@@ -14,6 +14,7 @@ import {
 import { applyEvent } from "../../modules/serverSearch/live";
 import {
   buildExcerpts,
+  isSomeoneElses,
   keywords,
   searchMessages,
   takeMessages,
@@ -135,6 +136,36 @@ describe("takeTurns", () => {
         ({ id }) => id,
       ),
     ).toEqual([1, 4, 2, 3]);
+  });
+});
+
+describe("isSomeoneElses", () => {
+  const sams = { ids: ["u1"], names: ["Sam"], thing: "garden" };
+  const check = (...messages: Partial<StoredMessage>[]) =>
+    isSomeoneElses(
+      messages.map((over) => stored("1", { authorId: "u2", ...over })),
+      sams,
+      ["garden"],
+    );
+
+  it("spots a conversation about another person's own", () => {
+    expect(
+      check(
+        { text: "our garden flooded" },
+        { text: "I had soup", authorId: "u1" },
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    ["they wrote about it", { text: "my garden", authorId: "u1" }],
+    ["they are named", { text: "my view of Sam's garden" }],
+    ["it was a reply to them", { text: "my garden too", replyToId: "u1" }],
+    ["it's called theirs", { text: "I told my wife about your garden" }],
+    ["it doesn't say whose", { text: "the garden flooded" }],
+    ["it isn't mentioned", { text: "my soup" }],
+  ])("keeps it when %s", (_, over) => {
+    expect(check(over)).toBe(false);
   });
 });
 
