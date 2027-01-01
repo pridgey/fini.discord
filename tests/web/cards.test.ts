@@ -224,9 +224,29 @@ describe("deck building", () => {
       card({ power: 7 }, { id: "mid" }),
       card({ power: 12 }, { id: "chosen" }),
     ];
-    expect(autoFill(["chosen"], pool, 3)).toEqual(["chosen", "strong", "mid"]);
-    expect(autoFill(["chosen"], pool, 1)).toEqual(["chosen"]);
+    const chosen = pool.filter((entry) => entry.id === "chosen");
+    expect(autoFill(chosen, pool, 3)).toEqual(["chosen", "strong", "mid"]);
+    expect(autoFill(chosen, pool, 1)).toEqual(["chosen"]);
     expect(autoFill([], pool, 10)).toHaveLength(4);
+  });
+
+  test("filling evens out the types, and never drops a chosen card", () => {
+    const many = (type: "power" | "wit" | "heart", count: number, stat: number) =>
+      Array.from({ length: count }, (_, index) =>
+        card({ card_type: type, power: 2, wit: 2, heart: 2, [type]: stat }, { id: `${type}-${stat}-${index}` }),
+      );
+    const mix = (ids: string[]) =>
+      ["power", "wit", "heart"].map((type) => ids.filter((id) => id.startsWith(type)).length);
+    const hearts = many("heart", 9, 7);
+    const pool = [...hearts, ...many("heart", 9, 12), ...many("power", 9, 11), ...many("wit", 9, 10)];
+
+    expect(mix(autoFill([], pool, 9))).toEqual([3, 3, 3]);
+    // Chosen cards the filters hide still count, and stay.
+    const filled = autoFill(hearts.slice(0, 5), pool.slice(9), 9);
+    expect(filled.slice(0, 5)).toEqual(hearts.slice(0, 5).map((entry) => entry.id));
+    expect(mix(filled)).toEqual([2, 2, 5]);
+    // A type with nothing but filler is left short.
+    expect(mix(autoFill([], [...many("heart", 9, 12), ...many("wit", 9, 7)], 9))).toEqual([0, 0, 9]);
   });
 });
 

@@ -185,8 +185,8 @@ export const DeckEditor = ({ deck, cards, decks, meta, serverId, onSaved }: Prop
             type="button"
             className="button"
             disabled={chosen.length >= limits.deckSize || cards.length <= chosen.length}
-            onClick={() => setChosen(autoFill(chosen, shown, limits.deckSize))}
-            title="Adds the strongest cards that match the filters"
+            onClick={() => setChosen(autoFill(inDeck, shown, limits.deckSize))}
+            title="Adds the strongest cards that match the filters, evening out the types"
           >
             Fill to {limits.deckSize}
           </button>

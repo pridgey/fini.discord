@@ -822,7 +822,7 @@ the keyword was fixed per card; nothing reads it, and the import blanks it.
 | `cardArt/dungeonScene.ts` | The picture of the current room - fight, shop, event - or the doors out of it. |
 | `dungeonFlow.ts` | The entry fee, settling a finished run, and the one builder for a run's message. |
 | `dungeonStats.ts` | A finished run's summary, and the roll-up of runs by year. |
-| `decks.ts` | Deck CRUD, auto-building with filters, the minimum size, and loading a deck for play. |
+| `decks.ts` | Deck CRUD, auto-building with filters (strongest first, then types evened out), the minimum size, and loading a deck for play. |
 | `cardPages.ts` | A set of cards as pages, list or binder. The collection and `deck show` are both this. |
 | `draw.ts` | Dealing a hand and validating a lineup against it. |
 | `lineupPicker.ts` | The three-click lineup picker and its custom-id encoding. |

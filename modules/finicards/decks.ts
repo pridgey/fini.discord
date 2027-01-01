@@ -5,7 +5,7 @@ import type {
 } from "../../types/PocketbaseTablesV2";
 import { pb } from "../../utilities/pocketbase";
 import { getUserCollection, toBattleCard } from "./cardStore";
-import { RULES } from "./rules";
+import { RULES, TYPE_PRIORITY } from "./rules";
 import type { BattleCard, OwnedCard } from "./types";
 
 /**
@@ -211,17 +211,79 @@ export type DeckBuildFilter = {
 };
 
 /**
+ * The most type stat one swap may give up to even out a deck's types. Without
+ * it, a collection short on a type would trade Full Arts for filler.
+ *
+ * The site's Fill button follows the same rule: `autoFill` in
+ * `web/src/lib/cards.ts`, which is built on its own and cannot import this.
+ */
+export const MAX_BALANCE_LOSS = 2;
+
+/**
+ * Evens out the types in a deck of the strongest cards.
+ *
+ * Swaps the weakest card of a type the deck is heavy in for the strongest one
+ * left out of a type it is light in, cheapest swap first, until no type is two
+ * cards ahead of another or every swap left costs more than `maxLoss`. Nor does
+ * it reach for a card more than `maxLoss` below the weakest it started with.
+ * @param ranked Every card that may be used, strongest first
+ */
+const balanceTypes = <T extends { card: BattleCard }>(
+  ranked: T[],
+  size: number,
+  maxLoss: number,
+): T[] => {
+  const strength = (entry: T) => entry.card.stats[entry.card.type];
+  const strongest = ranked.slice(0, size);
+  const picked = new Set(strongest);
+  // Against the deck it started as, so a run of small swaps cannot add up.
+  const floor = strongest.length ? strength(strongest.at(-1)!) - maxLoss : 0;
+
+  for (;;) {
+    const sides = TYPE_PRIORITY.map((type) => {
+      const ofType = ranked.filter((entry) => entry.card.type === type);
+      const inside = ofType.filter((entry) => picked.has(entry));
+      return {
+        count: inside.length,
+        weakest: inside.at(-1),
+        spare: ofType.find(
+          (entry) => !picked.has(entry) && strength(entry) >= floor,
+        ),
+      };
+    });
+
+    let best: { out: T; in: T; loss: number; gap: number } | undefined;
+    for (const heavy of sides) {
+      for (const light of sides) {
+        const gap = heavy.count - light.count;
+        if (gap < 2 || !heavy.weakest || !light.spare) continue;
+        const loss = strength(heavy.weakest) - strength(light.spare);
+        if (loss > maxLoss) continue;
+        if (!best || loss < best.loss || (loss === best.loss && gap > best.gap))
+          best = { out: heavy.weakest, in: light.spare, loss, gap };
+      }
+    }
+
+    if (!best) return ranked.filter((entry) => picked.has(entry));
+    picked.delete(best.out);
+    picked.add(best.in);
+  }
+};
+
+/**
  * Builds a deck from a collection without anyone typing an id.
  *
- * Cards are ranked by their type stat, so "build me a deck" gives the strongest
- * legal answer to whatever filter was asked for. Ties keep collection order,
- * which makes the result stable if it is rebuilt.
+ * Starts from the strongest cards by type stat that match the filter, then
+ * evens out the types (see {@link MAX_BALANCE_LOSS}). Ties keep collection
+ * order, which makes the result stable if it is rebuilt.
  */
 export const buildDeckCards = (
   collection: OwnedCard[],
   filter: DeckBuildFilter = {},
   /** Only the simulator asks for another size, to measure what size does. */
   size: number = DECK_SIZE,
+  /** -1 never swaps, for measuring against the strongest cards alone. */
+  maxLoss: number = MAX_BALANCE_LOSS,
 ): string[] => {
   const eligible = collection.filter((owned) => {
     const definition = owned.definition;
@@ -233,10 +295,13 @@ export const buildDeckCards = (
     return true;
   });
 
-  return eligible
+  const ranked = eligible
     .map((owned) => ({ owned, card: toBattleCard(owned) }))
-    .sort((a, b) => b.card.stats[b.card.type] - a.card.stats[a.card.type])
-    .slice(0, size)
+    .sort((a, b) => b.card.stats[b.card.type] - a.card.stats[a.card.type]);
+
+  return (
+    maxLoss < 0 ? ranked.slice(0, size) : balanceTypes(ranked, size, maxLoss)
+  )
     .map((entry) => entry.owned.id!)
     .filter(Boolean);
 };

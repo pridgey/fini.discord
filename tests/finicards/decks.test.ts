@@ -117,6 +117,49 @@ describe("finicards v2 decks", () => {
       expect(new Set(cards).size).toBe(cards.length);
     });
 
+    describe("evening out the types", () => {
+      const many = (type: CardType, count: number, spike: number) =>
+        Array.from({ length: count }, (_, index) =>
+          owned(`${type}-${spike}-${index}`, { type, spike }),
+        );
+      const mix = (ids: string[]) =>
+        ["power", "wit", "heart"].map(
+          (type) => ids.filter((id) => id.startsWith(type)).length,
+        );
+
+      it("trades the weakest of a heavy type for the best of a light one", () => {
+        const pool = [
+          ...many("heart", 5, 12),
+          ...many("heart", 6, 11),
+          ...many("power", 7, 11),
+          ...many("wit", 4, 11),
+          ...many("wit", 6, 10),
+        ];
+        const ids = buildDeckCards(pool);
+        expect([...mix(ids)].sort()).toEqual([6, 7, 7]);
+        expect(ids.filter((id) => id.startsWith("heart-12"))).toHaveLength(5);
+        expect(mix(buildDeckCards(pool, {}, DECK_SIZE, -1))[2]).toBeGreaterThan(
+          7,
+        );
+      });
+
+      it("keeps the strong cards when a type has only filler", () => {
+        const pool = [
+          ...many("heart", 20, 12),
+          ...many("power", 10, 9),
+          ...many("wit", 10, 10),
+        ];
+        expect(mix(buildDeckCards(pool))).toEqual([0, 10, 10]);
+      });
+
+      it("leaves a deck of one type alone", () => {
+        const pool = [...many("heart", 30, 9), ...many("wit", 30, 9)];
+        expect(mix(buildDeckCards(pool, { type: "heart" }))).toEqual([
+          0, 0, 20,
+        ]);
+      });
+    });
+
     it("is stable across rebuilds", () => {
       const pool = collection(30);
       expect(buildDeckCards(pool)).toEqual(buildDeckCards(pool));

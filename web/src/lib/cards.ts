@@ -366,15 +366,56 @@ export const deckProblem = (
   return null;
 };
 
-/** The strongest cards not already chosen, enough to bring a deck to `target`. */
-export const autoFill = (chosen: string[], pool: Card[], target: number): string[] => {
-  const taken = new Set(chosen);
-  const extra = pool
+/** The most main stat one swap may give up to even out a deck's types. */
+const MAX_BALANCE_LOSS = 2;
+
+/**
+ * Brings a deck to `target` with the strongest cards not already chosen, then
+ * evens out its types: the weakest added card of a type the deck is heavy in
+ * makes way for the strongest spare of a type it is light in. Chosen cards
+ * count towards the balance and are never taken out. The same rule as Fini's
+ * `/finicard deck build` (`buildDeckCards` in `modules/finicards/decks.ts`).
+ */
+export const autoFill = (chosen: Card[], pool: Card[], target: number): string[] => {
+  const taken = new Set(chosen.map((card) => card.id));
+  const ranked = pool
     .filter((card) => !taken.has(card.id))
-    .sort((a, b) => leadStat(b) - leadStat(a) || a.id.localeCompare(b.id))
-    .slice(0, Math.max(target - chosen.length, 0))
-    .map((card) => card.id);
-  return [...chosen, ...extra];
+    .sort((a, b) => leadStat(b) - leadStat(a) || a.id.localeCompare(b.id));
+  const strongest = ranked.slice(0, Math.max(target - chosen.length, 0));
+  const added = new Set(strongest);
+  // Against what it started with, so a run of small swaps cannot add up.
+  const floor = strongest.length ? leadStat(strongest[strongest.length - 1]) - MAX_BALANCE_LOSS : 0;
+
+  for (;;) {
+    const sides = (["power", "wit", "heart"] as const).map((type) => {
+      const ofType = ranked.filter((card) => card.def.card_type === type);
+      const inside = ofType.filter((card) => added.has(card));
+      return {
+        count: inside.length + chosen.filter((card) => card.def.card_type === type).length,
+        weakest: inside.at(-1),
+        spare: ofType.find((card) => !added.has(card) && leadStat(card) >= floor),
+      };
+    });
+
+    let best: { out: Card; in: Card; loss: number; gap: number } | undefined;
+    for (const heavy of sides) {
+      for (const light of sides) {
+        const gap = heavy.count - light.count;
+        if (gap < 2 || !heavy.weakest || !light.spare) continue;
+        const loss = leadStat(heavy.weakest) - leadStat(light.spare);
+        if (loss > MAX_BALANCE_LOSS) continue;
+        if (!best || loss < best.loss || (loss === best.loss && gap > best.gap)) {
+          best = { out: heavy.weakest, in: light.spare, loss, gap };
+        }
+      }
+    }
+
+    if (!best) break;
+    added.delete(best.out);
+    added.add(best.in);
+  }
+
+  return [...chosen, ...ranked.filter((card) => added.has(card))].map((card) => card.id);
 };
 
 /* --------------------------------------------------------------- selling --- */
