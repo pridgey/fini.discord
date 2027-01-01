@@ -93,8 +93,9 @@ the keyword does - where they can.
    another restart. (A self-hosted Pocketbase can take the files as
    ordinary migrations instead. Use one way or the other, not both.)
 2. **Discord sign-in.** In the Discord developer portal, on Fini's
-   application, add the OAuth2 redirect
-   `https://<instance>.pockethost.io/api/oauth2-redirect`. In the mailbox
+   application, add the OAuth2 redirect `https://<site>/`, with the
+   trailing slash (live: `https://finicards.pridgey.dev/`). Sign-in happens
+   in the same tab and comes back to that address. In the mailbox
    dashboard, open the `users` collection's options, and under OAuth2 add
    Discord with the application's client id and client secret.
 3. **Fini.** Add to `.env` and restart the bot:

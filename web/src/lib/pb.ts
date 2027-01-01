@@ -8,10 +8,71 @@ export const pb = new PocketBase(url);
 // Several lists load at once; the client would cancel all but the last.
 pb.autoCancellation(false);
 
-/** Opens Discord's consent window and comes back signed in. */
+const PENDING_KEY = "finicards.signin";
+
+type Pending = { state: string; verifier: string; redirect: string; hash: string };
+
+/**
+ * Leaves for Discord's consent page in this same tab; `finishSignIn` picks up
+ * on the way back. Not Pocketbase's pop-up flow: phones block the pop-up, or
+ * suspend this page behind it and drop the connection the answer arrives on.
+ * The redirect, `<site>/`, must be listed on the Discord application.
+ */
 export const signInWithDiscord = async (): Promise<void> => {
-  await pb.collection("users").authWithOAuth2({ provider: "discord", scopes: ["identify"] });
+  const methods = await pb.collection("users").listAuthMethods();
+  const provider = methods.oauth2.providers.find((item) => item.name === "discord");
+  if (!provider) throw new Error("Discord sign-in is not set up.");
+  const redirect = `${location.origin}/`;
+  const pending: Pending = {
+    state: provider.state,
+    verifier: provider.codeVerifier,
+    redirect,
+    hash: location.hash,
+  };
+  // Not sessionStorage: Discord's app may hand the answer to a new tab.
+  localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+  const target = new URL(provider.authURL);
+  target.searchParams.set("scope", "identify");
+  target.searchParams.set("redirect_uri", redirect);
+  location.assign(target.href);
 };
+
+const readPending = (): Pending | null => {
+  try {
+    const saved = localStorage.getItem(PENDING_KEY);
+    localStorage.removeItem(PENDING_KEY);
+    return saved ? (JSON.parse(saved) as Pending) : null;
+  } catch {
+    return null;
+  }
+};
+
+const completeSignIn = async (): Promise<string> => {
+  const params = new URLSearchParams(location.search);
+  const state = params.get("state");
+  const code = params.get("code");
+  const denied = params.get("error");
+  if (!state || (!code && !denied)) return "";
+  const pending = readPending();
+  history.replaceState(null, "", location.pathname + (pending?.hash ?? ""));
+  if (denied === "access_denied") return "Sign-in was cancelled.";
+  if (!code || !pending || pending.state !== state) return "Sign-in did not finish. Please try again.";
+  try {
+    await pb.collection("users").authWithOAuth2Code("discord", code, pending.verifier, pending.redirect);
+    return "";
+  } catch {
+    return "Discord sign-in failed. Please try again.";
+  }
+};
+
+let finishing: Promise<string> | undefined;
+
+/**
+ * Completes a sign-in when Discord has just sent the visitor back. Gives the
+ * message to show if it failed, otherwise "". A code works once, so repeat
+ * calls share the first one's result.
+ */
+export const finishSignIn = (): Promise<string> => (finishing ??= completeSignIn());
 
 export const signOut = (): void => pb.authStore.clear();
 

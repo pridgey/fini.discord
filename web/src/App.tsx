@@ -4,7 +4,7 @@ import { CollectionPage } from "./components/CollectionPage";
 import { DeckEditor } from "./components/DeckEditor";
 import { DecksPage } from "./components/DecksPage";
 import { Login } from "./components/Login";
-import { devSignIn, pb, signOut, viewer, type Viewer } from "./lib/pb";
+import { devSignIn, finishSignIn, pb, signOut, viewer, type Viewer } from "./lib/pb";
 import { go, useData, useRemembered, useRoute } from "./lib/store";
 import { useMarks, withMarks } from "./lib/marks";
 import type { Card } from "./lib/types";
@@ -16,11 +16,14 @@ type Toast = { id: number; text: string; ok: boolean };
 export const App = () => {
   const [who, setWho] = useState<Viewer | null>(viewer);
   const [ready, setReady] = useState(false);
+  const [signInError, setSignInError] = useState("");
 
   useEffect(() => {
     void devSignIn()
       .catch(() => undefined)
-      .then(() => {
+      .then(finishSignIn)
+      .then((message) => {
+        setSignInError(message);
         setWho(viewer());
         setReady(true);
       });
@@ -28,7 +31,7 @@ export const App = () => {
   }, []);
 
   if (!ready) return <div className="splash" />;
-  if (!who) return <Login onSignedIn={() => setWho(viewer())} />;
+  if (!who) return <Login initialError={signInError} />;
   return <Signed who={who} />;
 };
 
