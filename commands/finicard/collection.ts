@@ -49,6 +49,7 @@ export const showCollection = async (
     tier: interaction.options.getString("rarity") as CollectionTier | null,
     set: interaction.options.getInteger("set"),
     foil: interaction.options.getBoolean("foil"),
+    altArt: interaction.options.getBoolean("alt-art"),
     keyword: interaction.options.getBoolean("ability"),
     search: interaction.options.getString("search"),
   });

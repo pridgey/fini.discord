@@ -24,12 +24,13 @@ describe("collection filters and sorts", () => {
       type: "wit",
       set: 3,
       foil: true,
+      altArt: true,
       keyword: true,
     });
     expect(query.filter).toBe(
-      'card.card_type = "wit" && card.set = 3 && foil = true && keyword != ""',
+      'card.card_type = "wit" && card.set = 3 && foil = true && card.alt_art = true && keyword != ""',
     );
-    expect(query.summary).toBe("Wit · Set 3 · foil · with an ability");
+    expect(query.summary).toBe("Wit · Set 3 · foil · alt art · with an ability");
   });
 
   test("Full Art means the plain ones; Secret Arts and Legendaries are their own", () => {

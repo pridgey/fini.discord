@@ -163,6 +163,12 @@ export const data = new SlashCommandBuilder()
       )
       .addBooleanOption((option) =>
         option
+          .setName("alt-art")
+          .setDescription("Only alt arts")
+          .setRequired(false),
+      )
+      .addBooleanOption((option) =>
+        option
           .setName("ability")
           .setDescription("Only cards that rolled an ability")
           .setRequired(false),

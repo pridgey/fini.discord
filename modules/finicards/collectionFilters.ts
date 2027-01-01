@@ -29,6 +29,8 @@ export type CollectionOptions = {
   tier?: CollectionTier | null;
   set?: number | null;
   foil?: boolean | null;
+  /** Alt arts, of any rarity. */
+  altArt?: boolean | null;
   keyword?: boolean | null;
   /** Part of a card's name or series. */
   search?: string | null;
@@ -112,6 +114,10 @@ export const buildCollectionQuery = (
   if (options.foil) {
     parts.push("foil = true");
     said.push("foil");
+  }
+  if (options.altArt) {
+    parts.push("card.alt_art = true");
+    said.push("alt art");
   }
   if (options.keyword) {
     parts.push('keyword != ""');
