@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { configured, signInWithDiscord } from "../lib/pb";
+import { configured, SignInError, signInWithDiscord } from "../lib/pb";
 import { TypeIcon } from "./bits";
 
 export const Login = ({ initialError }: { initialError: string }) => {
@@ -20,8 +20,10 @@ export const Login = ({ initialError }: { initialError: string }) => {
     setError("");
     try {
       await signInWithDiscord();
-    } catch {
-      setError("Discord sign-in could not be started. Please try again.");
+    } catch (cause) {
+      setError(
+        cause instanceof SignInError ? cause.message : "Discord sign-in could not be started. Please try again.",
+      );
       setBusy(false);
     }
   };

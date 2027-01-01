@@ -10,6 +10,9 @@ pb.autoCancellation(false);
 
 const PENDING_KEY = "finicards.signin";
 
+/** A sign-in that could not start, with a message fit to show the visitor. */
+export class SignInError extends Error {}
+
 type Pending = { state: string; verifier: string; redirect: string; hash: string };
 
 /**
@@ -19,9 +22,20 @@ type Pending = { state: string; verifier: string; redirect: string; hash: string
  * The redirect, `<site>/`, must be listed on the Discord application.
  */
 export const signInWithDiscord = async (): Promise<void> => {
-  const methods = await pb.collection("users").listAuthMethods();
+  const methods = await pb
+    .collection("users")
+    .listAuthMethods()
+    .catch((error: { status?: number }) => {
+      throw new SignInError(
+        error?.status === 429
+          ? "The login server is busy. Please try again in a while."
+          : error?.status
+            ? `The login server had a problem (error ${error.status}). Please try again.`
+            : "Couldn't reach the login server. An ad blocker, Brave Shields, a VPN or the network may be blocking it.",
+      );
+    });
   const provider = methods.oauth2.providers.find((item) => item.name === "discord");
-  if (!provider) throw new Error("Discord sign-in is not set up.");
+  if (!provider) throw new SignInError("Discord sign-in is not set up.");
   const redirect = `${location.origin}/`;
   const pending: Pending = {
     state: provider.state,
@@ -30,7 +44,13 @@ export const signInWithDiscord = async (): Promise<void> => {
     hash: location.hash,
   };
   // Not sessionStorage: Discord's app may hand the answer to a new tab.
-  localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+  try {
+    localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+  } catch {
+    throw new SignInError(
+      "This browser is blocking site storage, which sign-in needs. Allow cookies for this site and try again.",
+    );
+  }
   const target = new URL(provider.authURL);
   target.searchParams.set("scope", "identify");
   target.searchParams.set("redirect_uri", redirect);
